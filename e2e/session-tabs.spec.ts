@@ -11,9 +11,11 @@ async function login(page: Page, phone = '+7 900 000-00-00', code = '123456') {
   }
   await page.getByLabel('Телефон').fill('');
   await page.getByLabel('Телефон').fill(phone);
+  await page.getByRole('radio', { name: 'E-mail' }).click();
   await page.getByRole('button', { name: 'Получить код' }).click();
-  await expect(page.getByLabel('Код')).toBeVisible();
-  await page.getByLabel('Код').fill(code);
+  const codeField = page.getByRole('textbox', { name: 'Код' });
+  await expect(codeField).toBeVisible();
+  await codeField.fill(code);
   await page.getByRole('button', { name: 'Войти' }).click();
 }
 

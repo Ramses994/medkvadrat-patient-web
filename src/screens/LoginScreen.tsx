@@ -96,8 +96,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       </label>
 
       <fieldset className="channel-pick">
-        <legend className="muted">Как получить код</legend>
-        <div className="nav" role="radiogroup" aria-label="Канал получения кода">
+        <legend className="muted">Канал доставки</legend>
+        <div className="nav" role="radiogroup" aria-label="Канал доставки">
           <button
             type="button"
             className={channel === 'max' ? 'btn primary' : 'btn'}
