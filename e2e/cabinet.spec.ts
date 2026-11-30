@@ -82,6 +82,82 @@ test('code screen: max delivery text', async ({ page }) => {
   await expect(page.getByText('Код отправлен в MAX')).toBeVisible();
 });
 
+test('MAX_NOT_LINKED shows message and email fallback uses channel email', async ({ page }) => {
+  const channels: string[] = [];
+  await page.route('**/api/auth/otp/request', async (route) => {
+    const body = route.request().postDataJSON() as { channel?: string };
+    channels.push(body.channel ?? '');
+    if (body.channel === 'max') {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: 'MAX_NOT_LINKED',
+          error_details: { code: 'MAX_NOT_LINKED', message: 'no' },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-email-fb', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(
+    page.getByText('Этот номер не привязан к MAX. Получите код на e-mail или привяжите номер в боте.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Получить код на e-mail' }).click();
+  await expect(page.getByText('Код отправлен на e-mail из карточки')).toBeVisible();
+  expect(channels).toEqual(['max', 'email']);
+});
+
+test('MAX_UNAVAILABLE shows message and email fallback uses channel email', async ({ page }) => {
+  const channels: string[] = [];
+  await page.route('**/api/auth/otp/request', async (route) => {
+    const body = route.request().postDataJSON() as { channel?: string };
+    channels.push(body.channel ?? '');
+    if (body.channel === 'max') {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: 'MAX_UNAVAILABLE',
+          error_details: { code: 'MAX_UNAVAILABLE', message: 'down' },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-email-ua', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByText('MAX временно недоступен. Получите код на e-mail.')).toBeVisible();
+  await page.getByRole('button', { name: 'Получить код на e-mail' }).click();
+  await expect(page.getByText('Код отправлен на e-mail из карточки')).toBeVisible();
+  expect(channels).toEqual(['max', 'email']);
+});
+
 test('code screen: unknown delivery → neutral hint', async ({ page }) => {
   await page.route('**/api/auth/otp/request', async (route) => {
     await route.fulfill({
