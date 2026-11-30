@@ -1,6 +1,7 @@
 import type {
   ApiEnvelope,
   Appointment,
+  OtpChannel,
   OtpRequestResult,
   OtpVerifyResult,
   Profile,
@@ -283,8 +284,8 @@ export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   return { clinic_phone: import.meta.env.VITE_CLINIC_PHONE ?? '' };
 }
 
-export function requestOtp(phone: string): Promise<OtpRequestResult> {
-  return request('/api/auth/otp/request', { body: { phone }, afterLogout: true });
+export function requestOtp(phone: string, channel: OtpChannel = 'email'): Promise<OtpRequestResult> {
+  return request('/api/auth/otp/request', { body: { phone, channel }, afterLogout: true });
 }
 
 export function verifyOtp(requestId: string, code: string): Promise<OtpVerifyResult> {

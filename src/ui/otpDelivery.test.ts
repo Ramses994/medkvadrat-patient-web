@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { otpCodeHint } from './otpDelivery';
 
 describe('otpCodeHint', () => {
+  it('uses MAX wording for max delivery', () => {
+    expect(otpCodeHint('max')).toBe('Код отправлен в MAX');
+  });
+
   it('uses email wording for email delivery', () => {
     expect(otpCodeHint('email')).toBe('Код отправлен на e-mail из карточки');
   });

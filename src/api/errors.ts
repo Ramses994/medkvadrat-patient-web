@@ -10,6 +10,10 @@ export function errorText(code: string | undefined, status?: number): string {
       return 'Попробуйте позже';
     case 'PILOT_ONLY':
       return 'Личный кабинет пока открыт в тестовом режиме';
+    case 'MAX_NOT_LINKED':
+      return 'Этот номер не привязан к MAX. Получите код на e-mail или привяжите номер в боте.';
+    case 'MAX_UNAVAILABLE':
+      return 'MAX временно недоступен. Получите код на e-mail.';
     case 'VALIDATION':
       return 'Проверьте введённые данные';
     default:

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError, requestOtp, verifyOtp } from '../api/client';
-import type { OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
+import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
 import { otpCodeHint } from '../ui/otpDelivery';
@@ -15,6 +15,7 @@ const RESEND_SEC = 60;
 
 export function LoginScreen({ onTokens, onCandidates }: Props) {
   const [phone, setPhone] = useState('+7');
+  const [channel, setChannel] = useState<OtpChannel>('max');
   const [requestId, setRequestId] = useState<string | null>(null);
   const [delivery, setDelivery] = useState<string | undefined>(undefined);
   const [code, setCode] = useState('');
@@ -28,7 +29,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     return () => window.clearTimeout(t);
   }, [cooldown]);
 
-  async function sendCode() {
+  async function sendCode(nextChannel: OtpChannel = channel) {
     setErr(null);
     const apiPhone = toApiPhone(phone);
     if (!apiPhone) {
@@ -37,7 +38,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     }
     setBusy(true);
     try {
-      const res = await requestOtp(apiPhone);
+      const res = await requestOtp(apiPhone, nextChannel);
+      setChannel(nextChannel);
       setRequestId(res.request_id);
       setDelivery(res.delivery);
       setCooldown(RESEND_SEC);
@@ -75,6 +77,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     }
   }
 
+  const showEmailFallback = err?.code === 'MAX_NOT_LINKED' || err?.code === 'MAX_UNAVAILABLE';
+
   return (
     <section className="panel stack">
       <h1 className="heading-flush">Вход</h1>
@@ -90,6 +94,32 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
           aria-label="Телефон"
         />
       </label>
+
+      <fieldset className="channel-pick">
+        <legend className="muted">Как получить код</legend>
+        <div className="nav" role="radiogroup" aria-label="Канал получения кода">
+          <button
+            type="button"
+            className={channel === 'max' ? 'btn primary' : 'btn'}
+            role="radio"
+            aria-checked={channel === 'max'}
+            disabled={busy}
+            onClick={() => setChannel('max')}
+          >
+            MAX
+          </button>
+          <button
+            type="button"
+            className={channel === 'email' ? 'btn primary' : 'btn'}
+            role="radio"
+            aria-checked={channel === 'email'}
+            disabled={busy}
+            onClick={() => setChannel('email')}
+          >
+            E-mail
+          </button>
+        </div>
+      </fieldset>
 
       <button
         type="button"
@@ -135,6 +165,17 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
           status={err.status}
           onRetry={err.status === 0 || (err.status !== undefined && err.status >= 500) ? () => void sendCode() : undefined}
         />
+      ) : null}
+
+      {showEmailFallback ? (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !toApiPhone(phone)}
+          onClick={() => void sendCode('email')}
+        >
+          Получить код на e-mail
+        </button>
       ) : null}
     </section>
   );
