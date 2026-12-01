@@ -114,6 +114,18 @@ a {
   gap: 14px;
 }
 
+.channel-pick {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.channel-pick legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
 label {
   display: grid;
   gap: 6px;

@@ -5,11 +5,13 @@ export type ApiEnvelope<T> = {
   error_details?: { code: string; message: string };
 };
 
+export type OtpChannel = 'email' | 'max';
+
 export type OtpRequestResult = {
   request_id: string;
   ttl: number;
   message: string;
-  /** From API А4: `pilot` | `email` (mode only; same for every phone). */
+  /** `pilot` | `email` | `max`. */
   delivery?: string;
 };
 
