@@ -7,6 +7,7 @@ import type {
   Profile,
   RuntimeConfig,
   TokenPair,
+  VisitResult,
 } from './types';
 import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import {
@@ -431,6 +432,10 @@ export function getVisits(from: string, to: string): Promise<Appointment[]> {
   return request(`/api/me/visits?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, {
     auth: true,
   });
+}
+
+export function getVisitResult(planningId: number): Promise<VisitResult> {
+  return request(`/api/me/visits/${planningId}/result`, { auth: true });
 }
 
 export async function quietBootstrap(): Promise<boolean> {
