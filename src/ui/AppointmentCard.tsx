@@ -5,9 +5,10 @@ import { formatAppointmentWhen } from './datetime';
 type Props = {
   item: Appointment;
   onOpen?: (item: Appointment) => void;
+  cardRef?: (node: HTMLElement | null) => void;
 };
 
-export function AppointmentCard({ item, onOpen }: Props) {
+export function AppointmentCard({ item, onOpen, cardRef }: Props) {
   const state = appointmentStateText(item.state);
   const confirmation = confirmationText(item.confirmation);
   const branch = item.branch
@@ -17,6 +18,7 @@ export function AppointmentCard({ item, onOpen }: Props) {
 
   return (
     <article
+      ref={cardRef}
       className={clickable ? 'card card-clickable' : 'card'}
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}

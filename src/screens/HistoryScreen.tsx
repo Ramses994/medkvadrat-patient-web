@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, getVisitResult, getVisits } from '../api/client';
 import type { Appointment, VisitResult } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
 import { formatAppointmentWhen } from '../ui/datetime';
+import { createVisitResultGate } from './visitResultGate';
 
 function moscowToday(): Date {
   const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -39,6 +40,11 @@ export function HistoryScreen() {
   const [resultErr, setResultErr] = useState<string | null>(null);
   const [resultLoading, setResultLoading] = useState(false);
 
+  const gateRef = useRef(createVisitResultGate());
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const sourceCardRef = useRef<HTMLElement | null>(null);
+  const cardRefs = useRef(new Map<number, HTMLElement>());
+
   const load = useCallback(async (span: number) => {
     setErr(null);
     const to = moscowToday();
@@ -57,27 +63,52 @@ export function HistoryScreen() {
     void load(years);
   }, [load, years]);
 
+  const closeResult = useCallback(() => {
+    gateRef.current.invalidate();
+    setOpenId(null);
+    setResult(null);
+    setResultErr(null);
+    setResultLoading(false);
+    const source = sourceCardRef.current;
+    sourceCardRef.current = null;
+    queueMicrotask(() => {
+      source?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (openId === null) return;
+    closeBtnRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeResult();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openId, closeResult]);
+
   const openResult = useCallback(async (item: Appointment) => {
+    const gen = gateRef.current.begin();
+    sourceCardRef.current = cardRefs.current.get(item.planning_id) ?? null;
     setOpenId(item.planning_id);
     setResult(null);
     setResultErr(null);
     setResultLoading(true);
     try {
       const row = await getVisitResult(item.planning_id);
+      if (!gateRef.current.isCurrent(gen)) return;
       setResult(row);
     } catch (e) {
+      if (!gateRef.current.isCurrent(gen)) return;
       if (isStaleSessionError(e)) return;
       setResultErr('Не удалось загрузить результат приёма. Попробуйте позже.');
     } finally {
-      setResultLoading(false);
+      if (gateRef.current.isCurrent(gen)) {
+        setResultLoading(false);
+      }
     }
-  }, []);
-
-  const closeResult = useCallback(() => {
-    setOpenId(null);
-    setResult(null);
-    setResultErr(null);
-    setResultLoading(false);
   }, []);
 
   if (err) {
@@ -92,7 +123,15 @@ export function HistoryScreen() {
       <h2 className="heading-flush">История</h2>
       {items.length === 0 ? <p className="muted">Посещений за выбранный период нет</p> : null}
       {items.map((item) => (
-        <AppointmentCard key={item.planning_id} item={item} onOpen={openResult} />
+        <AppointmentCard
+          key={item.planning_id}
+          item={item}
+          onOpen={openResult}
+          cardRef={(node) => {
+            if (node) cardRefs.current.set(item.planning_id, node);
+            else cardRefs.current.delete(item.planning_id);
+          }}
+        />
       ))}
       {years < 3 ? (
         <button
@@ -115,7 +154,7 @@ export function HistoryScreen() {
           >
             <div className="row-between">
               <h3 className="heading-flush">Результат приёма</h3>
-              <button type="button" className="btn" onClick={closeResult}>
+              <button type="button" className="btn" ref={closeBtnRef} onClick={closeResult}>
                 Закрыть
               </button>
             </div>
