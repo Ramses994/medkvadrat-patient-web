@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, getVisits } from '../api/client';
-import type { Appointment } from '../api/types';
+import { ApiError, getVisitResult, getVisits } from '../api/client';
+import type { Appointment, VisitResult } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
+import { formatAppointmentWhen } from '../ui/datetime';
 
 function moscowToday(): Date {
   const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -33,6 +34,10 @@ export function HistoryScreen() {
   const [years, setYears] = useState(1);
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [result, setResult] = useState<VisitResult | null>(null);
+  const [resultErr, setResultErr] = useState<string | null>(null);
+  const [resultLoading, setResultLoading] = useState(false);
 
   const load = useCallback(async (span: number) => {
     setErr(null);
@@ -52,6 +57,29 @@ export function HistoryScreen() {
     void load(years);
   }, [load, years]);
 
+  const openResult = useCallback(async (item: Appointment) => {
+    setOpenId(item.planning_id);
+    setResult(null);
+    setResultErr(null);
+    setResultLoading(true);
+    try {
+      const row = await getVisitResult(item.planning_id);
+      setResult(row);
+    } catch (e) {
+      if (isStaleSessionError(e)) return;
+      setResultErr('Не удалось загрузить результат приёма. Попробуйте позже.');
+    } finally {
+      setResultLoading(false);
+    }
+  }, []);
+
+  const closeResult = useCallback(() => {
+    setOpenId(null);
+    setResult(null);
+    setResultErr(null);
+    setResultLoading(false);
+  }, []);
+
   if (err) {
     return <ErrorBox code={err.code} status={err.status} onRetry={() => void load(years)} />;
   }
@@ -64,7 +92,7 @@ export function HistoryScreen() {
       <h2 className="heading-flush">История</h2>
       {items.length === 0 ? <p className="muted">Посещений за выбранный период нет</p> : null}
       {items.map((item) => (
-        <AppointmentCard key={item.planning_id} item={item} />
+        <AppointmentCard key={item.planning_id} item={item} onOpen={openResult} />
       ))}
       {years < 3 ? (
         <button
@@ -74,6 +102,43 @@ export function HistoryScreen() {
         >
           Показать ещё год
         </button>
+      ) : null}
+
+      {openId !== null ? (
+        <div className="modal-backdrop" role="presentation" onClick={closeResult}>
+          <div
+            className="modal-panel stack"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Результат приёма"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row-between">
+              <h3 className="heading-flush">Результат приёма</h3>
+              <button type="button" className="btn" onClick={closeResult}>
+                Закрыть
+              </button>
+            </div>
+            {resultLoading ? <p className="muted">Загружаем…</p> : null}
+            {resultErr ? <p className="error-text">{resultErr}</p> : null}
+            {result ? (
+              <>
+                <div>{formatAppointmentWhen(result.starts_at)}</div>
+                {result.doctor?.name ? <div>{result.doctor.name}</div> : null}
+                {result.exam_name ? <div className="muted">{result.exam_name}</div> : null}
+                {result.branch?.name ? <div className="muted">{result.branch.name}</div> : null}
+                {result.protocol_label ? <span className="badge">{result.protocol_label}</span> : null}
+                {result.summary_text ? (
+                  <pre className="visit-summary">{result.summary_text}</pre>
+                ) : (
+                  <p className="muted">
+                    {result.empty_message || 'Результат приёма пока не заполнен в медицинской карте.'}
+                  </p>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
       ) : null}
     </section>
   );

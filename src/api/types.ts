@@ -65,6 +65,19 @@ export type Appointment = {
   confirmation?: string | null;
 };
 
+export type VisitResult = {
+  planning_id: number;
+  starts_at: string;
+  arrived: boolean;
+  has_protocol: boolean;
+  protocol_label?: string;
+  summary_text?: string;
+  empty_message?: string;
+  branch?: Branch | null;
+  doctor?: Doctor | null;
+  exam_name?: string | null;
+};
+
 export type RuntimeConfig = {
   clinic_phone: string;
 };
