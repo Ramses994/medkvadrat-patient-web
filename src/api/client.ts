@@ -8,6 +8,7 @@ import type {
   RuntimeConfig,
   TokenPair,
   VisitResult,
+  StudyItem,
 } from './types';
 import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import {
@@ -436,6 +437,33 @@ export function getVisits(from: string, to: string): Promise<Appointment[]> {
 
 export function getVisitResult(planningId: number): Promise<VisitResult> {
   return request(`/api/me/visits/${planningId}/result`, { auth: true });
+}
+
+export function getStudies(): Promise<StudyItem[]> {
+  return request('/api/me/studies', { auth: true });
+}
+
+/** Authorized PDF bytes. The URL is a fixed API path, never a client-supplied file location. */
+export async function fetchStudyPdf(studyId: number): Promise<Blob> {
+  if (!Number.isInteger(studyId) || studyId <= 0) {
+    throw new ApiError('VALIDATION', 400, false);
+  }
+  const headers: Record<string, string> = { Accept: 'application/pdf' };
+  const token = getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`/api/me/studies/${studyId}/file`, {
+    method: 'GET',
+    headers,
+    credentials: 'same-origin',
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status === 404 ? 'NOT_FOUND' : 'INTERNAL', res.status, false);
+  }
+  const type = (res.headers.get('content-type') || '').toLowerCase();
+  if (!type.includes('application/pdf')) {
+    throw new ApiError('INTERNAL', res.status, false);
+  }
+  return res.blob();
 }
 
 export async function quietBootstrap(): Promise<boolean> {

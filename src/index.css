@@ -219,6 +219,19 @@ input {
   padding: 12px;
 }
 
+.study-view {
+  width: min(860px, 100%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.study-frame {
+  width: 100%;
+  height: min(70vh, 720px);
+  border: 0;
+  background: #f6f8f7;
+}
+
 .error-text {
   color: var(--warn);
 }

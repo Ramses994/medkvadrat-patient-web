@@ -65,6 +65,12 @@ export type Appointment = {
   confirmation?: string | null;
 };
 
+export type VisitSection = {
+  key: string;
+  title: string;
+  text: string;
+};
+
 export type VisitResult = {
   planning_id: number;
   starts_at: string;
@@ -72,10 +78,19 @@ export type VisitResult = {
   has_protocol: boolean;
   protocol_label?: string;
   summary_text?: string;
+  sections?: VisitSection[];
   empty_message?: string;
   branch?: Branch | null;
   doctor?: Doctor | null;
   exam_name?: string | null;
+};
+
+export type StudyKind = 'ecg' | 'lab' | 'study';
+
+export type StudyItem = {
+  study_id: number;
+  kind: StudyKind;
+  title: string;
 };
 
 export type RuntimeConfig = {
