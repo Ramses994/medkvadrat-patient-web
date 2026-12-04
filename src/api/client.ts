@@ -443,19 +443,53 @@ export function getStudies(): Promise<StudyItem[]> {
   return request('/api/me/studies', { auth: true });
 }
 
-/** Authorized PDF bytes. The URL is a fixed API path, never a client-supplied file location. */
-export async function fetchStudyPdf(studyId: number): Promise<Blob> {
-  if (!Number.isInteger(studyId) || studyId <= 0) {
-    throw new ApiError('VALIDATION', 400, false);
-  }
+type BinaryOpts = {
+  signal?: AbortSignal;
+  retryOn401?: boolean;
+};
+
+/** Authorized binary GET sharing session abort, generation and 401 refresh with JSON requests. */
+async function requestBinary(path: string, opts: BinaryOpts = {}): Promise<Blob> {
+  const gen = getGeneration();
+  const signal = combineSignals(getAbortSignal(), opts.signal);
   const headers: Record<string, string> = { Accept: 'application/pdf' };
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`/api/me/studies/${studyId}/file`, {
-    method: 'GET',
-    headers,
-    credentials: 'same-origin',
-  });
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'GET',
+      headers,
+      credentials: 'same-origin',
+      signal,
+    });
+  } catch (e) {
+    if (!isCurrentGeneration(gen) || (e instanceof DOMException && e.name === 'AbortError')) {
+      resetSharedRefresh();
+      throw new StaleSessionError();
+    }
+    throw new ApiError('NETWORK', 0, true);
+  }
+
+  if (!isCurrentGeneration(gen)) {
+    resetSharedRefresh();
+    throw new StaleSessionError();
+  }
+
+  if (res.status === 401) {
+    if (opts.retryOn401 !== false) {
+      const ok = await sharedRefresh();
+      if (!isCurrentGeneration(gen)) {
+        resetSharedRefresh();
+        throw new StaleSessionError();
+      }
+      if (ok) return requestBinary(path, { ...opts, retryOn401: false });
+      loseSession();
+    }
+    loseSession();
+  }
+
   if (!res.ok) {
     throw new ApiError(res.status === 404 ? 'NOT_FOUND' : 'INTERNAL', res.status, false);
   }
@@ -463,7 +497,20 @@ export async function fetchStudyPdf(studyId: number): Promise<Blob> {
   if (!type.includes('application/pdf')) {
     throw new ApiError('INTERNAL', res.status, false);
   }
-  return res.blob();
+  const blob = await res.blob();
+  if (!isCurrentGeneration(gen)) {
+    resetSharedRefresh();
+    throw new StaleSessionError();
+  }
+  return blob;
+}
+
+/** Authorized PDF bytes. The URL is a fixed API path, never a client-supplied file location. */
+export function fetchStudyPdf(studyId: number, opts: { signal?: AbortSignal } = {}): Promise<Blob> {
+  if (!Number.isInteger(studyId) || studyId <= 0) {
+    return Promise.reject(new ApiError('VALIDATION', 400, false));
+  }
+  return requestBinary(`/api/me/studies/${studyId}/file`, opts);
 }
 
 export async function quietBootstrap(): Promise<boolean> {

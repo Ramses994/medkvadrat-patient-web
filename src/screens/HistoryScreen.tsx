@@ -5,6 +5,8 @@ import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
 import { formatAppointmentWhen } from '../ui/datetime';
+import { StudyPdfPages } from './studyPdfPages';
+import { isStudyEscape, preventStudyContextMenu, publicStudyTitle } from './studyView';
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 
@@ -55,6 +57,8 @@ export function HistoryScreen() {
   const cardRefs = useRef(new Map<number, HTMLElement>());
   const studyBtnRefs = useRef(new Map<number, HTMLElement>());
   const studyGenRef = useRef(0);
+  const studyAbortRef = useRef<AbortController | null>(null);
+  const studyUrlRef = useRef<string | null>(null);
 
   const load = useCallback(async (span: number) => {
     setErr(null);
@@ -82,15 +86,30 @@ export function HistoryScreen() {
     void load(years);
   }, [load, years]);
 
+  useEffect(() => {
+    const gate = gateRef.current;
+    return () => {
+      studyGenRef.current += 1;
+      studyAbortRef.current?.abort();
+      studyAbortRef.current = null;
+      gate.invalidate();
+      const url = studyUrlRef.current;
+      studyUrlRef.current = null;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, []);
+
   const closeStudy = useCallback(() => {
     studyGenRef.current += 1;
+    studyAbortRef.current?.abort();
+    studyAbortRef.current = null;
     setOpenStudy(null);
     setStudyViewErr(null);
     setStudyLoading(false);
-    setStudyUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
+    const url = studyUrlRef.current;
+    studyUrlRef.current = null;
+    if (url) URL.revokeObjectURL(url);
+    setStudyUrl(null);
     const source = studySourceRef.current;
     studySourceRef.current = null;
     queueMicrotask(() => {
@@ -115,13 +134,12 @@ export function HistoryScreen() {
     if (openStudy !== null) {
       studyCloseRef.current?.focus();
       const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          closeStudy();
-        }
+        if (!isStudyEscape(e.key)) return;
+        e.preventDefault();
+        closeStudy();
       };
-      window.addEventListener('keydown', onKey);
-      return () => window.removeEventListener('keydown', onKey);
+      window.addEventListener('keydown', onKey, true);
+      return () => window.removeEventListener('keydown', onKey, true);
     }
     if (openId === null) return;
     closeBtnRef.current?.focus();
@@ -138,18 +156,27 @@ export function HistoryScreen() {
   const openStudyView = useCallback(async (item: StudyItem) => {
     const gen = studyGenRef.current + 1;
     studyGenRef.current = gen;
+    studyAbortRef.current?.abort();
+    const ac = new AbortController();
+    studyAbortRef.current = ac;
     studySourceRef.current = studyBtnRefs.current.get(item.study_id) ?? null;
     setOpenStudy(item);
     setStudyViewErr(null);
     setStudyLoading(true);
-    setStudyUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
+    const prevUrl = studyUrlRef.current;
+    studyUrlRef.current = null;
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
+    setStudyUrl(null);
     try {
-      const blob = await fetchStudyPdf(item.study_id);
+      const blob = await fetchStudyPdf(item.study_id, { signal: ac.signal });
       if (studyGenRef.current !== gen) return;
-      setStudyUrl(URL.createObjectURL(blob));
+      const url = URL.createObjectURL(blob);
+      if (studyGenRef.current !== gen) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      studyUrlRef.current = url;
+      setStudyUrl(url);
     } catch (e) {
       if (studyGenRef.current !== gen) return;
       if (isStaleSessionError(e)) return;
@@ -260,7 +287,7 @@ export function HistoryScreen() {
       ) : null}
       {studies?.map((item) => (
         <div key={item.study_id} className="row-between">
-          <span>{item.title}</span>
+          <span>{publicStudyTitle(item.title)}</span>
           <button
             type="button"
             className="btn"
@@ -281,21 +308,24 @@ export function HistoryScreen() {
             className="modal-panel stack study-view"
             role="dialog"
             aria-modal="true"
-            aria-label={openStudy.title}
-            onContextMenu={(e) => e.preventDefault()}
-            onDragStart={(e) => e.preventDefault()}
+            aria-label={publicStudyTitle(openStudy.title)}
+            onContextMenu={preventStudyContextMenu}
+            onDragStart={preventStudyContextMenu}
+            onKeyDown={(e) => {
+              if (!isStudyEscape(e.key)) return;
+              e.preventDefault();
+              closeStudy();
+            }}
           >
             <div className="row-between">
-              <h3 className="heading-flush">{openStudy.title}</h3>
+              <h3 className="heading-flush">{publicStudyTitle(openStudy.title)}</h3>
               <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
                 Закрыть
               </button>
             </div>
             {studyLoading ? <p className="muted">Загружаем…</p> : null}
             {studyViewErr ? <p className="muted">{studyViewErr}</p> : null}
-            {studyUrl ? (
-              <iframe className="study-frame" title={openStudy.title} src={studyUrl} />
-            ) : null}
+            {studyUrl ? <StudyPdfPages url={studyUrl} /> : null}
           </div>
         </div>
       ) : null}

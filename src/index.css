@@ -225,11 +225,18 @@ input {
   -webkit-user-select: none;
 }
 
-.study-frame {
+.study-pages {
   width: 100%;
-  height: min(70vh, 720px);
-  border: 0;
+  max-height: min(70vh, 720px);
+  overflow: auto;
   background: #f6f8f7;
+}
+
+.study-pages canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
 }
 
 .error-text {

@@ -1,0 +1,118 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HistoryScreen } from './HistoryScreen';
+
+const fetchStudyPdf = vi.fn();
+
+vi.mock('../api/client', () => ({
+  ApiError: class ApiError extends Error {
+    readonly code = 'INTERNAL';
+    readonly status = 500;
+    readonly retryable = false;
+  },
+  getVisits: vi.fn(async () => []),
+  getStudies: vi.fn(async () => [
+    { study_id: 4, kind: 'lab', title: 'КДЛ (Результат исследования).pdf' },
+  ]),
+  fetchStudyPdf: (...args: unknown[]) => fetchStudyPdf(...args),
+}));
+
+vi.mock('./studyPdfPages', () => ({
+  StudyPdfPages: () => <div className="study-pages" />,
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe('History study viewer', () => {
+  let root: Root;
+  let host: HTMLDivElement;
+
+  beforeEach(() => {
+    fetchStudyPdf.mockReset();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    if (typeof URL.createObjectURL !== 'function') {
+      URL.createObjectURL = () => 'blob:study';
+    }
+    if (typeof URL.revokeObjectURL !== 'function') {
+      URL.revokeObjectURL = () => undefined;
+    }
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:study');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+    vi.restoreAllMocks();
+  });
+
+  async function renderHistory(): Promise<void> {
+    await act(async () => {
+      root.render(<HistoryScreen />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  it('shows the KDL label, blocks the context menu, and returns focus on Escape', async () => {
+    fetchStudyPdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
+    await renderHistory();
+    expect(host.textContent).toContain('Лабораторное исследование');
+    const button = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Смотреть');
+    expect(button).toBeInstanceOf(HTMLButtonElement);
+    button?.focus();
+    await act(async () => {
+      button?.click();
+    });
+    const dialog = host.querySelector('.study-view');
+    expect(dialog).not.toBeNull();
+    expect(host.querySelector('iframe')).toBeNull();
+    expect(host.textContent).not.toContain('Скачать');
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    dialog?.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+    const pages = dialog?.querySelector('.study-pages') as HTMLElement | null;
+    pages?.focus();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(host.querySelector('.study-view')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('aborts the pdf request and revokes the blob URL on unmount', async () => {
+    let signal: AbortSignal | undefined;
+    let release!: (blob: Blob) => void;
+    fetchStudyPdf.mockImplementation((_id: number, opts: { signal?: AbortSignal }) => {
+      signal = opts?.signal;
+      return new Promise<Blob>((resolve) => {
+        release = resolve;
+      });
+    });
+    await renderHistory();
+    const button = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Смотреть');
+    await act(async () => {
+      button?.click();
+    });
+    expect(signal?.aborted).toBe(false);
+    release(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(URL.createObjectURL).toHaveBeenCalled();
+    await act(async () => {
+      root.unmount();
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:study');
+  });
+});
