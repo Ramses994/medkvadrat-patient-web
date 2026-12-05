@@ -293,6 +293,20 @@ const server = http.createServer(async (req, res) => {
       if (method === 'GET' && path === '/api/me/profile') return ok(res, label === 'B' ? PROFILE_B : PROFILE_A);
       if (method === 'GET' && path === '/api/me/appointments') return ok(res, label === 'B' ? APPTS_B : APPTS_A);
       if (method === 'GET' && path === '/api/me/visits') return ok(res, VISITS);
+      if (method === 'GET' && path === '/api/me/studies') return ok(res, []);
+      if (method === 'GET' && path === '/api/me/visits/800010/result') {
+        return ok(res, {
+          planning_id: 800010,
+          starts_at: '2025-03-10 11:00',
+          arrived: true,
+          has_protocol: true,
+          protocol_label: 'Приём завершён',
+          sections: [
+            { key: 'complaints', title: 'Жалобы', text: 'Нет' },
+            { key: 'recommendations', title: 'Рекомендации', text: 'Наблюдение' },
+          ],
+        });
+      }
       return fail(res, 404, 'NOT_FOUND', 'Not found');
     }
 
