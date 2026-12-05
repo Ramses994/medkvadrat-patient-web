@@ -15,7 +15,8 @@ USER root
 RUN apk add --no-cache wget
 COPY nginx/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY docker-entrypoint.sh /docker-entrypoint.d/40-patient-web.sh
-RUN chmod +x /docker-entrypoint.d/40-patient-web.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-patient-web.sh /etc/nginx/templates/default.conf.template \
+  && chmod +x /docker-entrypoint.d/40-patient-web.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 # Placeholder overwritten at container start from CLINIC_PHONE.
 RUN printf '%s\n' '{"clinic_phone":""}' > /usr/share/nginx/html/runtime-config.json \

@@ -16,3 +16,20 @@ export function preventStudyContextMenu(event: { preventDefault: () => void }): 
 export function isStudyEscape(key: string): boolean {
   return key === 'Escape';
 }
+
+/** Bytes for pdf.js. A copy stays intact after the worker takes ownership of `data`. */
+export function pdfDocumentParams(data: Uint8Array): {
+  data: Uint8Array;
+  disableRange: true;
+  disableStream: true;
+  isEvalSupported: false;
+} {
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  return {
+    data: copy,
+    disableRange: true,
+    disableStream: true,
+    isEvalSupported: false,
+  };
+}

@@ -19,7 +19,9 @@ vi.mock('../api/client', () => ({
 }));
 
 vi.mock('./studyPdfPages', () => ({
-  StudyPdfPages: () => <div className="study-pages" />,
+  StudyPdfPages: ({ data }: { data: Uint8Array }) => (
+    <div className="study-pages" data-bytes={String(data.byteLength)} />
+  ),
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,11 +38,7 @@ describe('History study viewer', () => {
     if (typeof URL.createObjectURL !== 'function') {
       URL.createObjectURL = () => 'blob:study';
     }
-    if (typeof URL.revokeObjectURL !== 'function') {
-      URL.revokeObjectURL = () => undefined;
-    }
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:study');
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -73,6 +71,8 @@ describe('History study viewer', () => {
     const dialog = host.querySelector('.study-view');
     expect(dialog).not.toBeNull();
     expect(host.querySelector('iframe')).toBeNull();
+    expect(host.querySelector('.study-pages')?.getAttribute('data-bytes')).not.toBe('0');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain('Скачать');
     const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     dialog?.dispatchEvent(menu);
@@ -89,7 +89,7 @@ describe('History study viewer', () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it('aborts the pdf request and revokes the blob URL on unmount', async () => {
+  it('aborts the pdf request on unmount without a blob URL', async () => {
     let signal: AbortSignal | undefined;
     let release!: (blob: Blob) => void;
     fetchStudyPdf.mockImplementation((_id: number, opts: { signal?: AbortSignal }) => {
@@ -108,11 +108,11 @@ describe('History study viewer', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(URL.createObjectURL).toHaveBeenCalled();
+    expect(host.querySelector('.study-pages')?.getAttribute('data-bytes')).not.toBe('0');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
     await act(async () => {
       root.unmount();
     });
     expect(signal?.aborted).toBe(true);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:study');
   });
 });

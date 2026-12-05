@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { preventStudyContextMenu } from './studyView';
+import { pdfDocumentParams, preventStudyContextMenu } from './studyView';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-export function StudyPdfPages({ url }: { url: string }) {
+export function StudyPdfPages({ data }: { data: Uint8Array }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
 
@@ -13,12 +13,7 @@ export function StudyPdfPages({ url }: { url: string }) {
     const host = hostRef.current;
     if (!host) return;
     let cancelled = false;
-    const task = pdfjs.getDocument({
-      url,
-      disableRange: true,
-      disableStream: true,
-      isEvalSupported: false,
-    });
+    const task = pdfjs.getDocument(pdfDocumentParams(data));
     void (async () => {
       try {
         const pdf = await task.promise;
@@ -50,7 +45,7 @@ export function StudyPdfPages({ url }: { url: string }) {
       cancelled = true;
       void task.destroy();
     };
-  }, [url]);
+  }, [data]);
 
   return (
     <div

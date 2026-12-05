@@ -45,7 +45,7 @@ export function HistoryScreen() {
   const [studies, setStudies] = useState<StudyItem[] | null>(null);
   const [studyErr, setStudyErr] = useState(false);
   const [openStudy, setOpenStudy] = useState<StudyItem | null>(null);
-  const [studyUrl, setStudyUrl] = useState<string | null>(null);
+  const [studyData, setStudyData] = useState<Uint8Array | null>(null);
   const [studyViewErr, setStudyViewErr] = useState<string | null>(null);
   const [studyLoading, setStudyLoading] = useState(false);
 
@@ -58,7 +58,6 @@ export function HistoryScreen() {
   const studyBtnRefs = useRef(new Map<number, HTMLElement>());
   const studyGenRef = useRef(0);
   const studyAbortRef = useRef<AbortController | null>(null);
-  const studyUrlRef = useRef<string | null>(null);
 
   const load = useCallback(async (span: number) => {
     setErr(null);
@@ -93,9 +92,6 @@ export function HistoryScreen() {
       studyAbortRef.current?.abort();
       studyAbortRef.current = null;
       gate.invalidate();
-      const url = studyUrlRef.current;
-      studyUrlRef.current = null;
-      if (url) URL.revokeObjectURL(url);
     };
   }, []);
 
@@ -106,10 +102,7 @@ export function HistoryScreen() {
     setOpenStudy(null);
     setStudyViewErr(null);
     setStudyLoading(false);
-    const url = studyUrlRef.current;
-    studyUrlRef.current = null;
-    if (url) URL.revokeObjectURL(url);
-    setStudyUrl(null);
+    setStudyData(null);
     const source = studySourceRef.current;
     studySourceRef.current = null;
     queueMicrotask(() => {
@@ -163,20 +156,13 @@ export function HistoryScreen() {
     setOpenStudy(item);
     setStudyViewErr(null);
     setStudyLoading(true);
-    const prevUrl = studyUrlRef.current;
-    studyUrlRef.current = null;
-    if (prevUrl) URL.revokeObjectURL(prevUrl);
-    setStudyUrl(null);
+    setStudyData(null);
     try {
       const blob = await fetchStudyPdf(item.study_id, { signal: ac.signal });
       if (studyGenRef.current !== gen) return;
-      const url = URL.createObjectURL(blob);
-      if (studyGenRef.current !== gen) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      studyUrlRef.current = url;
-      setStudyUrl(url);
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (studyGenRef.current !== gen) return;
+      setStudyData(bytes);
     } catch (e) {
       if (studyGenRef.current !== gen) return;
       if (isStaleSessionError(e)) return;
@@ -325,7 +311,7 @@ export function HistoryScreen() {
             </div>
             {studyLoading ? <p className="muted">Загружаем…</p> : null}
             {studyViewErr ? <p className="muted">{studyViewErr}</p> : null}
-            {studyUrl ? <StudyPdfPages url={studyUrl} /> : null}
+            {studyData ? <StudyPdfPages data={studyData} /> : null}
           </div>
         </div>
       ) : null}

@@ -107,4 +107,30 @@ if echo "$body404" | grep -qiE 'nginx/[0-9]'; then
   exit 1
 fi
 
+mjs_list=$(docker exec "$WEB_NAME" sh -c 'ls /usr/share/nginx/html/assets/*.mjs 2>/dev/null || true')
+if [ -z "$mjs_list" ]; then
+  echo "image has no mjs assets" >&2
+  exit 1
+fi
+echo "$mjs_list" | while IFS= read -r abs; do
+  [ -z "$abs" ] && continue
+  rel=${abs#/usr/share/nginx/html}
+  hdr=$(curl -sI "http://127.0.0.1:${WEB_PORT}${rel}")
+  ctype=$(printf '%s\n' "$hdr" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^content-type:/ { print $2; exit }')
+  case "$ctype" in
+    application/javascript*|text/javascript*) ;;
+    *) echo "mjs served with a non-javascript type" >&2; exit 1 ;;
+  esac
+  if ! printf '%s\n' "$hdr" | tr -d '\r' | grep -qi "connect-src 'self'"; then
+    echo "mjs response is missing connect-src self" >&2
+    exit 1
+  fi
+done
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "node is required for the pdf canvas check" >&2
+  exit 1
+fi
+WEB_NAME="$WEB_NAME" WEB_PORT="$WEB_PORT" node "$ROOT/scripts/nginx-pdf-render.mjs"
+
 echo "nginx-image-test OK"
