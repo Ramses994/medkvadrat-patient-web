@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, getVisitResult, getVisits } from '../api/client';
-import type { Appointment, VisitResult } from '../api/types';
+import { ApiError, fetchStudyPdf, getStudies, getVisitResult, getVisits } from '../api/client';
+import type { Appointment, StudyItem, VisitResult } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
 import { formatAppointmentWhen } from '../ui/datetime';
+import { StudyPdfPages } from './studyPdfPages';
+import { isStudyEscape, preventStudyContextMenu, publicStudyTitle } from './studyView';
 import { createVisitResultGate } from './visitResultGate';
+import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 
 function moscowToday(): Date {
   const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -39,11 +42,22 @@ export function HistoryScreen() {
   const [result, setResult] = useState<VisitResult | null>(null);
   const [resultErr, setResultErr] = useState<string | null>(null);
   const [resultLoading, setResultLoading] = useState(false);
+  const [studies, setStudies] = useState<StudyItem[] | null>(null);
+  const [studyErr, setStudyErr] = useState(false);
+  const [openStudy, setOpenStudy] = useState<StudyItem | null>(null);
+  const [studyData, setStudyData] = useState<Uint8Array | null>(null);
+  const [studyViewErr, setStudyViewErr] = useState<string | null>(null);
+  const [studyLoading, setStudyLoading] = useState(false);
 
   const gateRef = useRef(createVisitResultGate());
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const studyCloseRef = useRef<HTMLButtonElement | null>(null);
   const sourceCardRef = useRef<HTMLElement | null>(null);
+  const studySourceRef = useRef<HTMLElement | null>(null);
   const cardRefs = useRef(new Map<number, HTMLElement>());
+  const studyBtnRefs = useRef(new Map<number, HTMLElement>());
+  const studyGenRef = useRef(0);
+  const studyAbortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async (span: number) => {
     setErr(null);
@@ -52,6 +66,14 @@ export function HistoryScreen() {
     try {
       const rows = await getVisits(ymd(from), ymd(to));
       setItems(rows);
+      try {
+        setStudies(await getStudies());
+        setStudyErr(false);
+      } catch (studyError) {
+        if (isStaleSessionError(studyError)) return;
+        setStudies([]);
+        setStudyErr(true);
+      }
     } catch (e) {
       if (isStaleSessionError(e)) return;
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
@@ -62,6 +84,31 @@ export function HistoryScreen() {
   useEffect(() => {
     void load(years);
   }, [load, years]);
+
+  useEffect(() => {
+    const gate = gateRef.current;
+    return () => {
+      studyGenRef.current += 1;
+      studyAbortRef.current?.abort();
+      studyAbortRef.current = null;
+      gate.invalidate();
+    };
+  }, []);
+
+  const closeStudy = useCallback(() => {
+    studyGenRef.current += 1;
+    studyAbortRef.current?.abort();
+    studyAbortRef.current = null;
+    setOpenStudy(null);
+    setStudyViewErr(null);
+    setStudyLoading(false);
+    setStudyData(null);
+    const source = studySourceRef.current;
+    studySourceRef.current = null;
+    queueMicrotask(() => {
+      source?.focus();
+    });
+  }, []);
 
   const closeResult = useCallback(() => {
     gateRef.current.invalidate();
@@ -77,6 +124,16 @@ export function HistoryScreen() {
   }, []);
 
   useEffect(() => {
+    if (openStudy !== null) {
+      studyCloseRef.current?.focus();
+      const onKey = (e: KeyboardEvent) => {
+        if (!isStudyEscape(e.key)) return;
+        e.preventDefault();
+        closeStudy();
+      };
+      window.addEventListener('keydown', onKey, true);
+      return () => window.removeEventListener('keydown', onKey, true);
+    }
     if (openId === null) return;
     closeBtnRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
@@ -87,7 +144,33 @@ export function HistoryScreen() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openId, closeResult]);
+  }, [openId, openStudy, closeResult, closeStudy]);
+
+  const openStudyView = useCallback(async (item: StudyItem) => {
+    const gen = studyGenRef.current + 1;
+    studyGenRef.current = gen;
+    studyAbortRef.current?.abort();
+    const ac = new AbortController();
+    studyAbortRef.current = ac;
+    studySourceRef.current = studyBtnRefs.current.get(item.study_id) ?? null;
+    setOpenStudy(item);
+    setStudyViewErr(null);
+    setStudyLoading(true);
+    setStudyData(null);
+    try {
+      const blob = await fetchStudyPdf(item.study_id, { signal: ac.signal });
+      if (studyGenRef.current !== gen) return;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (studyGenRef.current !== gen) return;
+      setStudyData(bytes);
+    } catch (e) {
+      if (studyGenRef.current !== gen) return;
+      if (isStaleSessionError(e)) return;
+      setStudyViewErr('Файл обследования недоступен.');
+    } finally {
+      if (studyGenRef.current === gen) setStudyLoading(false);
+    }
+  }, []);
 
   const openResult = useCallback(async (item: Appointment) => {
     const gen = gateRef.current.begin();
@@ -167,15 +250,68 @@ export function HistoryScreen() {
                 {result.exam_name ? <div className="muted">{result.exam_name}</div> : null}
                 {result.branch?.name ? <div className="muted">{result.branch.name}</div> : null}
                 {result.protocol_label ? <span className="badge">{result.protocol_label}</span> : null}
-                {result.summary_text ? (
-                  <pre className="visit-summary">{result.summary_text}</pre>
+                {protocolBlocks(result).length > 0 ? (
+                  protocolBlocks(result).map((block) => (
+                    <section key={block.title} className="stack">
+                      <h4 className="heading-flush">{block.title}</h4>
+                      <p className="visit-summary">{block.text}</p>
+                    </section>
+                  ))
                 ) : (
-                  <p className="muted">
-                    {result.empty_message || 'Результат приёма пока не заполнен в медицинской карте.'}
-                  </p>
+                  <p className="muted">{protocolEmptyMessage(result)}</p>
                 )}
               </>
             ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <h3 className="heading-flush">Обследования</h3>
+      {studyErr ? <p className="muted">Список обследований сейчас недоступен.</p> : null}
+      {studies && studies.length === 0 && !studyErr ? (
+        <p className="muted">PDF-вложений обследований нет.</p>
+      ) : null}
+      {studies?.map((item) => (
+        <div key={item.study_id} className="row-between">
+          <span>{publicStudyTitle(item.title)}</span>
+          <button
+            type="button"
+            className="btn"
+            ref={(node) => {
+              if (node) studyBtnRefs.current.set(item.study_id, node);
+              else studyBtnRefs.current.delete(item.study_id);
+            }}
+            onClick={() => void openStudyView(item)}
+          >
+            Смотреть
+          </button>
+        </div>
+      ))}
+
+      {openStudy !== null ? (
+        <div className="modal-backdrop" role="presentation">
+          <div
+            className="modal-panel stack study-view"
+            role="dialog"
+            aria-modal="true"
+            aria-label={publicStudyTitle(openStudy.title)}
+            onContextMenu={preventStudyContextMenu}
+            onDragStart={preventStudyContextMenu}
+            onKeyDown={(e) => {
+              if (!isStudyEscape(e.key)) return;
+              e.preventDefault();
+              closeStudy();
+            }}
+          >
+            <div className="row-between">
+              <h3 className="heading-flush">{publicStudyTitle(openStudy.title)}</h3>
+              <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
+                Закрыть
+              </button>
+            </div>
+            {studyLoading ? <p className="muted">Загружаем…</p> : null}
+            {studyViewErr ? <p className="muted">{studyViewErr}</p> : null}
+            {studyData ? <StudyPdfPages data={studyData} /> : null}
           </div>
         </div>
       ) : null}
