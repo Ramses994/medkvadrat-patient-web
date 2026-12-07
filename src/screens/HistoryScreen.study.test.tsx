@@ -72,8 +72,15 @@ describe('History study viewer', () => {
     fetchStudyPdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
     await renderHistory();
     expect(host.textContent).toContain('Лабораторное исследование');
-    expect(host.textContent).toContain('Гемоглобин');
+    expect(host.textContent).toContain('Общий анализ крови');
+    expect(host.textContent).not.toContain('Гемоглобин');
+    const panel = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('Общий анализ крови'));
+    await act(async () => {
+      panel?.click();
+    });
+    expect(host.querySelector('table')).not.toBeNull();
     expect(host.textContent).toContain('140');
+    expect(host.textContent).toContain('Референс');
     const button = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Смотреть');
     expect(button).toBeInstanceOf(HTMLButtonElement);
     button?.focus();

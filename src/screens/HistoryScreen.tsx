@@ -9,6 +9,7 @@ import { StudyPdfPages } from './studyPdfPages';
 import { isStudyEscape, preventStudyContextMenu, publicStudyTitle } from './studyView';
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
+import { LabPanelList } from './LabPanelList';
 
 function moscowToday(): Date {
   const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -279,20 +280,7 @@ export function HistoryScreen() {
       <h3 className="heading-flush">Анализы</h3>
       {labErr ? <p className="muted">Список анализов сейчас недоступен.</p> : null}
       {labs && labs.length === 0 && !labErr ? <p className="muted">Анализов в карте пока нет.</p> : null}
-      {labs?.map((panel) => (
-        <section key={panel.patdirec_id} className="stack">
-          <h4 className="heading-flush">{panel.panel_name.trim() || 'Анализ'}</h4>
-          {panel.ready_at ? <p className="muted">{formatAppointmentWhen(panel.ready_at)}</p> : null}
-          {(panel.tests ?? []).map((test) => (
-            <p key={`${panel.patdirec_id}-${test.result_id}`}>
-              {test.name}: {test.value}
-              {test.unit ? ` ${test.unit}` : ''}
-              {test.norms ? ` (${test.norms})` : ''}
-              {test.in_range === false ? ' — вне референса' : ''}
-            </p>
-          ))}
-        </section>
-      ))}
+      {labs && labs.length > 0 ? <LabPanelList panels={labs} /> : null}
 
       <h3 className="heading-flush">Обследования</h3>
       {studyErr ? <p className="muted">Список обследований сейчас недоступен.</p> : null}
