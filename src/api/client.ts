@@ -9,6 +9,7 @@ import type {
   TokenPair,
   VisitResult,
   StudyItem,
+  LabPanel,
 } from './types';
 import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import {
@@ -441,6 +442,10 @@ export function getVisitResult(planningId: number): Promise<VisitResult> {
 
 export function getStudies(): Promise<StudyItem[]> {
   return request('/api/me/studies', { auth: true });
+}
+
+export function getLabPanels(): Promise<LabPanel[]> {
+  return request('/api/me/lab-panels?days_back=0', { auth: true });
 }
 
 type BinaryOpts = {
