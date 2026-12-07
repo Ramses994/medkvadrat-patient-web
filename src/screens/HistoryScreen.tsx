@@ -283,7 +283,7 @@ export function HistoryScreen() {
         <section key={panel.patdirec_id} className="stack">
           <h4 className="heading-flush">{panel.panel_name.trim() || 'Анализ'}</h4>
           {panel.ready_at ? <p className="muted">{formatAppointmentWhen(panel.ready_at)}</p> : null}
-          {panel.tests.map((test) => (
+          {(panel.tests ?? []).map((test) => (
             <p key={`${panel.patdirec_id}-${test.result_id}`}>
               {test.name}: {test.value}
               {test.unit ? ` ${test.unit}` : ''}

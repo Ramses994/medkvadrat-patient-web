@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getLabPanels } from '../api/client';
 import { HistoryScreen } from './HistoryScreen';
 
 const fetchStudyPdf = vi.fn();
@@ -125,5 +126,16 @@ describe('History study viewer', () => {
       root.unmount();
     });
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('renders an empty panel when tests is null', async () => {
+    vi.mocked(getLabPanels).mockResolvedValueOnce([
+      { patdirec_id: 8, panel_name: 'Пустая панель', ready_at: '', tests_count: 0, tests: null },
+      { patdirec_id: 9, panel_name: 'Без строк', ready_at: '', tests_count: 0, tests: [] },
+    ]);
+    await renderHistory();
+    expect(host.textContent).toContain('Пустая панель');
+    expect(host.textContent).toContain('Без строк');
+    expect(host.textContent).not.toContain('Гемоглобин');
   });
 });

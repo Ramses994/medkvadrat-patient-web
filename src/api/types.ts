@@ -107,7 +107,7 @@ export type LabPanel = {
   panel_name: string;
   ready_at: string;
   tests_count: number;
-  tests: LabTest[];
+  tests: LabTest[] | null;
 };
 
 export type RuntimeConfig = {
