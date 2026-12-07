@@ -14,6 +14,10 @@ export function errorText(code: string | undefined, status?: number): string {
       return 'Этот номер не привязан к MAX. Получите код на e-mail или привяжите номер в боте.';
     case 'MAX_UNAVAILABLE':
       return 'MAX временно недоступен. Получите код на e-mail.';
+    case 'EMAIL_MISSING':
+      return 'В медицинской карте не указан e-mail. Выберите вход через MAX.';
+    case 'EMAIL_UNAVAILABLE':
+      return 'Не получилось отправить код на e-mail. Выберите вход через MAX или попробуйте позже.';
     case 'VALIDATION':
       return 'Проверьте введённые данные';
     default:
