@@ -72,8 +72,15 @@ describe('History study viewer', () => {
     fetchStudyPdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
     await renderHistory();
     expect(host.textContent).toContain('Лабораторное исследование');
-    expect(host.textContent).toContain('Гемоглобин');
+    expect(host.textContent).toContain('Общий анализ крови');
+    expect(host.textContent).not.toContain('Гемоглобин');
+    const panel = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('Общий анализ крови'));
+    await act(async () => {
+      panel?.click();
+    });
+    expect(host.querySelector('table')).not.toBeNull();
     expect(host.textContent).toContain('140');
+    expect(host.textContent).toContain('Референс');
     const button = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Смотреть');
     expect(button).toBeInstanceOf(HTMLButtonElement);
     button?.focus();
@@ -126,6 +133,28 @@ describe('History study viewer', () => {
       root.unmount();
     });
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('counts out-of-range tests and draws three meter segments', async () => {
+    vi.mocked(getLabPanels).mockResolvedValueOnce([
+      {
+        patdirec_id: 4,
+        panel_name: 'Смешанная панель',
+        ready_at: '',
+        tests_count: 3,
+        tests: [
+          { result_id: 1, name: 'В норме', value: '1', unit: 'г/л', norms: '1-2', in_range: true },
+          { result_id: 2, name: 'Выше', value: '9', unit: 'г/л', norms: '1-2', in_range: false },
+          { result_id: 3, name: 'Без отметки', value: '3', unit: '', norms: '' },
+        ],
+      },
+    ]);
+    await renderHistory();
+    expect(host.textContent).toContain('3 показателей, 1 вне референса');
+    const meter = host.querySelector('.lab-meter');
+    expect(meter?.querySelectorAll('.lab-meter-in')).toHaveLength(1);
+    expect(meter?.querySelectorAll('.lab-meter-out')).toHaveLength(1);
+    expect(meter?.querySelectorAll('.lab-meter-rest')).toHaveLength(1);
   });
 
   it('renders an empty panel when tests is null', async () => {

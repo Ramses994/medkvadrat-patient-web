@@ -272,6 +272,92 @@ input {
   margin: 0;
 }
 
+.lab-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.lab-card-toggle {
+  display: grid;
+  grid-template-columns: auto 1fr 72px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  min-height: 44px;
+}
+
+.lab-card-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.lab-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: #e8f2ef;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.lab-meter {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-deep);
+}
+
+.lab-meter-in {
+  background: var(--accent);
+}
+
+.lab-meter-out {
+  background: var(--danger);
+}
+
+.lab-meter-rest {
+  background: var(--line);
+  flex-grow: 1;
+}
+
+.lab-table-wrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+
+.lab-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.lab-table th,
+.lab-table td {
+  text-align: left;
+  padding: 8px 6px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.lab-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.lab-out td {
+  color: var(--danger);
+}
+
 .stack-gap-sm {
   margin-top: 10px;
 }
