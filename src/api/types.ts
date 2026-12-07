@@ -93,6 +93,23 @@ export type StudyItem = {
   title: string;
 };
 
+export type LabTest = {
+  result_id: number;
+  name: string;
+  value: string;
+  unit?: string;
+  norms?: string;
+  in_range?: boolean;
+};
+
+export type LabPanel = {
+  patdirec_id: number;
+  panel_name: string;
+  ready_at: string;
+  tests_count: number;
+  tests: LabTest[] | null;
+};
+
 export type RuntimeConfig = {
   clinic_phone: string;
 };

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, fetchStudyPdf, getStudies, getVisitResult, getVisits } from '../api/client';
-import type { Appointment, StudyItem, VisitResult } from '../api/types';
+import { ApiError, fetchStudyPdf, getLabPanels, getStudies, getVisitResult, getVisits } from '../api/client';
+import type { Appointment, LabPanel, StudyItem, VisitResult } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
@@ -44,6 +44,8 @@ export function HistoryScreen() {
   const [resultLoading, setResultLoading] = useState(false);
   const [studies, setStudies] = useState<StudyItem[] | null>(null);
   const [studyErr, setStudyErr] = useState(false);
+  const [labs, setLabs] = useState<LabPanel[] | null>(null);
+  const [labErr, setLabErr] = useState(false);
   const [openStudy, setOpenStudy] = useState<StudyItem | null>(null);
   const [studyData, setStudyData] = useState<Uint8Array | null>(null);
   const [studyViewErr, setStudyViewErr] = useState<string | null>(null);
@@ -73,6 +75,14 @@ export function HistoryScreen() {
         if (isStaleSessionError(studyError)) return;
         setStudies([]);
         setStudyErr(true);
+      }
+      try {
+        setLabs(await getLabPanels());
+        setLabErr(false);
+      } catch (labError) {
+        if (isStaleSessionError(labError)) return;
+        setLabs([]);
+        setLabErr(true);
       }
     } catch (e) {
       if (isStaleSessionError(e)) return;
@@ -265,6 +275,24 @@ export function HistoryScreen() {
           </div>
         </div>
       ) : null}
+
+      <h3 className="heading-flush">Анализы</h3>
+      {labErr ? <p className="muted">Список анализов сейчас недоступен.</p> : null}
+      {labs && labs.length === 0 && !labErr ? <p className="muted">Анализов в карте пока нет.</p> : null}
+      {labs?.map((panel) => (
+        <section key={panel.patdirec_id} className="stack">
+          <h4 className="heading-flush">{panel.panel_name.trim() || 'Анализ'}</h4>
+          {panel.ready_at ? <p className="muted">{formatAppointmentWhen(panel.ready_at)}</p> : null}
+          {(panel.tests ?? []).map((test) => (
+            <p key={`${panel.patdirec_id}-${test.result_id}`}>
+              {test.name}: {test.value}
+              {test.unit ? ` ${test.unit}` : ''}
+              {test.norms ? ` (${test.norms})` : ''}
+              {test.in_range === false ? ' — вне референса' : ''}
+            </p>
+          ))}
+        </section>
+      ))}
 
       <h3 className="heading-flush">Обследования</h3>
       {studyErr ? <p className="muted">Список обследований сейчас недоступен.</p> : null}

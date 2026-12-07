@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getLabPanels } from '../api/client';
 import { HistoryScreen } from './HistoryScreen';
 
 const fetchStudyPdf = vi.fn();
@@ -14,6 +15,15 @@ vi.mock('../api/client', () => ({
   getVisits: vi.fn(async () => []),
   getStudies: vi.fn(async () => [
     { study_id: 4, kind: 'lab', title: 'КДЛ (Результат исследования).pdf' },
+  ]),
+  getLabPanels: vi.fn(async () => [
+    {
+      patdirec_id: 3,
+      panel_name: 'Общий анализ крови',
+      ready_at: '2026-07-27 17:10',
+      tests_count: 1,
+      tests: [{ result_id: 9, name: 'Гемоглобин', value: '140', unit: 'г/л', norms: '120-160' }],
+    },
   ]),
   fetchStudyPdf: (...args: unknown[]) => fetchStudyPdf(...args),
 }));
@@ -62,6 +72,8 @@ describe('History study viewer', () => {
     fetchStudyPdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
     await renderHistory();
     expect(host.textContent).toContain('Лабораторное исследование');
+    expect(host.textContent).toContain('Гемоглобин');
+    expect(host.textContent).toContain('140');
     const button = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Смотреть');
     expect(button).toBeInstanceOf(HTMLButtonElement);
     button?.focus();
@@ -114,5 +126,16 @@ describe('History study viewer', () => {
       root.unmount();
     });
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('renders an empty panel when tests is null', async () => {
+    vi.mocked(getLabPanels).mockResolvedValueOnce([
+      { patdirec_id: 8, panel_name: 'Пустая панель', ready_at: '', tests_count: 0, tests: null },
+      { patdirec_id: 9, panel_name: 'Без строк', ready_at: '', tests_count: 0, tests: [] },
+    ]);
+    await renderHistory();
+    expect(host.textContent).toContain('Пустая панель');
+    expect(host.textContent).toContain('Без строк');
+    expect(host.textContent).not.toContain('Гемоглобин');
   });
 });
