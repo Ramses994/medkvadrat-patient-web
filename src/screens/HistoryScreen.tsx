@@ -10,6 +10,8 @@ import { isStudyEscape, preventStudyContextMenu, publicStudyTitle } from './stud
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 import { LabPanelList } from './LabPanelList';
+import { HISTORY_SECTIONS, scrollToHistorySection, type HistorySectionId } from './historyNav';
+import { paymentBadgeClass, serviceLines, visitReferrals, visitServices } from './visitExtrasView';
 
 function moscowToday(): Date {
   const fmt = new Intl.DateTimeFormat('en-CA', {
@@ -59,6 +61,7 @@ export function HistoryScreen() {
   const studySourceRef = useRef<HTMLElement | null>(null);
   const cardRefs = useRef(new Map<number, HTMLElement>());
   const studyBtnRefs = useRef(new Map<number, HTMLElement>());
+  const sectionRefs = useRef(new Map<HistorySectionId, HTMLElement>());
   const studyGenRef = useRef(0);
   const studyAbortRef = useRef<AbortController | null>(null);
 
@@ -205,6 +208,10 @@ export function HistoryScreen() {
     }
   }, []);
 
+  const jumpTo = useCallback((id: HistorySectionId) => {
+    scrollToHistorySection(sectionRefs.current.get(id) ?? null);
+  }, []);
+
   if (err) {
     return <ErrorBox code={err.code} status={err.status} onRetry={() => void load(years)} />;
   }
@@ -212,9 +219,36 @@ export function HistoryScreen() {
     return <p className="muted">Загружаем историю…</p>;
   }
 
+  const services = visitServices(result);
+  const referrals = visitReferrals(result);
+
   return (
     <section className="stack">
-      <h2 className="heading-flush">История</h2>
+      <nav className="history-jump" aria-label="Разделы истории">
+        {HISTORY_SECTIONS.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            className="btn ghost"
+            data-jump={section.id}
+            onClick={() => jumpTo(section.id)}
+          >
+            {section.label}
+          </button>
+        ))}
+      </nav>
+
+      <h2
+        id="history-visits"
+        className="heading-flush history-section"
+        tabIndex={-1}
+        ref={(node) => {
+          if (node) sectionRefs.current.set('history-visits', node);
+          else sectionRefs.current.delete('history-visits');
+        }}
+      >
+        История
+      </h2>
       {items.length === 0 ? <p className="muted">Посещений за выбранный период нет</p> : null}
       {items.map((item) => (
         <AppointmentCard
@@ -240,49 +274,117 @@ export function HistoryScreen() {
       {openId !== null ? (
         <div className="modal-backdrop" role="presentation" onClick={closeResult}>
           <div
-            className="modal-panel stack"
+            className="modal-panel"
             role="dialog"
             aria-modal="true"
             aria-label="Результат приёма"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="row-between">
+            <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">Результат приёма</h3>
               <button type="button" className="btn" ref={closeBtnRef} onClick={closeResult}>
                 Закрыть
               </button>
             </div>
-            {resultLoading ? <p className="muted">Загружаем…</p> : null}
-            {resultErr ? <p className="error-text">{resultErr}</p> : null}
-            {result ? (
-              <>
-                <div>{formatAppointmentWhen(result.starts_at)}</div>
-                {result.doctor?.name ? <div>{result.doctor.name}</div> : null}
-                {result.exam_name ? <div className="muted">{result.exam_name}</div> : null}
-                {result.branch?.name ? <div className="muted">{result.branch.name}</div> : null}
-                {result.protocol_label ? <span className="badge">{result.protocol_label}</span> : null}
-                {protocolBlocks(result).length > 0 ? (
-                  protocolBlocks(result).map((block) => (
-                    <section key={block.title} className="stack">
-                      <h4 className="heading-flush">{block.title}</h4>
-                      <p className="visit-summary">{block.text}</p>
+            <div className="modal-body stack">
+              {resultLoading ? <p className="muted">Загружаем…</p> : null}
+              {resultErr ? <p className="error-text">{resultErr}</p> : null}
+              {result ? (
+                <>
+                  <div>{formatAppointmentWhen(result.starts_at)}</div>
+                  {result.doctor?.name ? <div>{result.doctor.name}</div> : null}
+                  {result.exam_name ? <div className="muted">{result.exam_name}</div> : null}
+                  {result.branch?.name ? <div className="muted">{result.branch.name}</div> : null}
+                  {result.protocol_label ? <span className="badge">{result.protocol_label}</span> : null}
+                  {protocolBlocks(result).length > 0 ? (
+                    protocolBlocks(result).map((block) => (
+                      <section key={block.title} className="stack">
+                        <h4 className="heading-flush">{block.title}</h4>
+                        <p className="visit-summary">{block.text}</p>
+                      </section>
+                    ))
+                  ) : (
+                    <p className="muted">{protocolEmptyMessage(result)}</p>
+                  )}
+                  {services.length > 0 ? (
+                    <section className="stack" aria-label="Услуги">
+                      <h4 className="heading-flush">Услуги</h4>
+                      <ul className="visit-extra-list">
+                        {services.map((row) => {
+                          const meta = serviceLines(row);
+                          return (
+                            <li key={row.fm_billdet_id} className="visit-extra-item">
+                              <div className="row-between">
+                                <strong>{row.name}</strong>
+                                <span className={paymentBadgeClass(row.payment_status)}>
+                                  {row.payment_label || row.payment_status}
+                                </span>
+                              </div>
+                              {meta.length > 0 ? (
+                                <div className="visit-extra-meta">
+                                  {meta.map((part) => (
+                                    <span key={part}>{part}</span>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ul>
                     </section>
-                  ))
-                ) : (
-                  <p className="muted">{protocolEmptyMessage(result)}</p>
-                )}
-              </>
-            ) : null}
+                  ) : null}
+                  {referrals.length > 0 ? (
+                    <section className="stack" aria-label="Направления">
+                      <h4 className="heading-flush">Направления</h4>
+                      <ul className="visit-extra-list">
+                        {referrals.map((row) => (
+                          <li key={row.patdirec_id} className="visit-extra-item">
+                            <div className="row-between">
+                              <strong>{row.text}</strong>
+                              <span className="badge">{row.status_label}</span>
+                            </div>
+                            <div className="visit-extra-meta">
+                              {row.created_at ? <span>создано {row.created_at}</span> : null}
+                              {row.ready_at ? <span>готово {row.ready_at}</span> : null}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}
 
-      <h3 className="heading-flush">Анализы</h3>
+      <h3
+        id="history-labs"
+        className="heading-flush history-section"
+        tabIndex={-1}
+        ref={(node) => {
+          if (node) sectionRefs.current.set('history-labs', node);
+          else sectionRefs.current.delete('history-labs');
+        }}
+      >
+        Анализы
+      </h3>
       {labErr ? <p className="muted">Список анализов сейчас недоступен.</p> : null}
       {labs && labs.length === 0 && !labErr ? <p className="muted">Анализов в карте пока нет.</p> : null}
       {labs && labs.length > 0 ? <LabPanelList panels={labs} /> : null}
 
-      <h3 className="heading-flush">Обследования</h3>
+      <h3
+        id="history-studies"
+        className="heading-flush history-section"
+        tabIndex={-1}
+        ref={(node) => {
+          if (node) sectionRefs.current.set('history-studies', node);
+          else sectionRefs.current.delete('history-studies');
+        }}
+      >
+        Обследования
+      </h3>
       {studyErr ? <p className="muted">Список обследований сейчас недоступен.</p> : null}
       {studies && studies.length === 0 && !studyErr ? (
         <p className="muted">PDF-вложений обследований нет.</p>
@@ -319,15 +421,17 @@ export function HistoryScreen() {
               closeStudy();
             }}
           >
-            <div className="row-between">
+            <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">{publicStudyTitle(openStudy.title)}</h3>
               <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
                 Закрыть
               </button>
             </div>
-            {studyLoading ? <p className="muted">Загружаем…</p> : null}
-            {studyViewErr ? <p className="muted">{studyViewErr}</p> : null}
-            {studyData ? <StudyPdfPages data={studyData} /> : null}
+            <div className="modal-body stack">
+              {studyLoading ? <p className="muted">Загружаем…</p> : null}
+              {studyViewErr ? <p className="muted">{studyViewErr}</p> : null}
+              {studyData ? <StudyPdfPages data={studyData} /> : null}
+            </div>
           </div>
         </div>
       ) : null}
