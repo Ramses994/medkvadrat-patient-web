@@ -71,6 +71,28 @@ export type VisitSection = {
   text: string;
 };
 
+export type VisitPaymentStatus = 'paid' | 'unpaid' | 'free' | 'cancelled' | 'unknown';
+
+export type VisitService = {
+  fm_billdet_id: number;
+  fm_bill_id: number;
+  name: string;
+  quantity: number;
+  total_price?: number;
+  price_to_pay?: number;
+  payment_status: VisitPaymentStatus | string;
+  is_paid: boolean;
+  payment_label: string;
+};
+
+export type VisitReferral = {
+  patdirec_id: number;
+  text: string;
+  status_label: string;
+  created_at?: string;
+  ready_at?: string;
+};
+
 export type VisitResult = {
   planning_id: number;
   starts_at: string;
@@ -79,6 +101,8 @@ export type VisitResult = {
   protocol_label?: string;
   summary_text?: string;
   sections?: VisitSection[];
+  services?: VisitService[];
+  referrals?: VisitReferral[];
   empty_message?: string;
   branch?: Branch | null;
   doctor?: Doctor | null;

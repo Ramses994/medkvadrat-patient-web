@@ -196,11 +196,70 @@ input {
 .modal-panel {
   width: min(520px, 100%);
   max-height: min(80vh, 640px);
-  overflow: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   background: #fff;
   border-radius: 14px;
-  padding: 16px;
+  padding: 0;
   border: 1px solid var(--line);
+}
+
+.modal-sticky-header {
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 16px 12px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 16px;
+  min-height: 0;
+}
+
+.history-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-section {
+  scroll-margin-top: 12px;
+}
+
+.visit-extra-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.visit-extra-item {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f6f8f7;
+  border-radius: 10px;
+}
+
+.visit-extra-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.badge.muted-badge {
+  background: #ececec;
+  color: var(--muted);
 }
 
 .row-between {

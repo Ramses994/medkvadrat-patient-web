@@ -305,6 +305,27 @@ const server = http.createServer(async (req, res) => {
             { key: 'complaints', title: 'Жалобы', text: 'Нет' },
             { key: 'recommendations', title: 'Рекомендации', text: 'Наблюдение' },
           ],
+          services: [
+            {
+              fm_billdet_id: 1,
+              fm_bill_id: 10,
+              name: 'Приём врача',
+              quantity: 1,
+              total_price: 2500,
+              price_to_pay: 0,
+              payment_status: 'paid',
+              is_paid: true,
+              payment_label: 'Оплачено',
+            },
+          ],
+          referrals: [
+            {
+              patdirec_id: 77,
+              text: 'ОАК',
+              status_label: 'Создано',
+              created_at: '2025-03-10 11:05:00',
+            },
+          ],
         });
       }
       return fail(res, 404, 'NOT_FOUND', 'Not found');
