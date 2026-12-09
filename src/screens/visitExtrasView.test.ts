@@ -64,6 +64,25 @@ describe('visitExtrasView', () => {
     expect(paymentBadgeClass('unpaid')).toContain('warn');
   });
 
+  it('keeps kopecks in service amounts', () => {
+    const compact = (value: string | null) => (value || '').replace(/[\s\u00a0\u202f]/g, '');
+    const formatted = compact(formatServiceMoney(1999.5));
+    expect(formatted).toMatch(/1999[,.]50/);
+    const lines = serviceLines({
+      fm_billdet_id: 9,
+      fm_bill_id: 2,
+      name: 'Услуга',
+      quantity: 1,
+      total_price: 1999.5,
+      price_to_pay: 99.05,
+      payment_status: 'unpaid',
+      is_paid: false,
+      payment_label: 'Не оплачено',
+    }).map((line) => compact(line));
+    expect(lines.some((line) => /1999[,.]50/.test(line))).toBe(true);
+    expect(lines.some((line) => line.includes('коплате') && /99[,.]05/.test(line))).toBe(true);
+  });
+
   it('keeps referral text and drops blanks', () => {
     const rows = visitReferrals(
       result({
