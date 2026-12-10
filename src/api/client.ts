@@ -27,8 +27,10 @@ import {
   PREEMPT_REFRESH_MIN_TTL_SEC,
   REFRESH_RACE_RETRY_MS,
   SessionChangedError,
+  setLogoutFlag,
   setServerSession,
   StaleSessionError,
+  trackLogoutNetwork,
   waitForLogoutSettled,
 } from '../session/sessionGate';
 
@@ -58,6 +60,65 @@ let displayExpiryTimer = 0;
 let preemptRefreshTimer = 0;
 let onDisplayExpired: (() => void) | null = null;
 let onPreemptRefresh: (() => void) | null = null;
+/** Aborts in-flight OTP verify / select-patient so a late Set-Cookie cannot land. */
+let loginAuthAbort: AbortController | null = null;
+/** Aborts discard-logout clearing an orphaned cookie once a newer login is accepted. */
+let discardCookieAbort: AbortController | null = null;
+/** Bumped when a login cookie/session is accepted; discard logout is tied to the prior epoch. */
+let authCookieEpoch = 0;
+
+/** Cancel in-flight verify/select so a superseded attempt cannot set lk_refresh. */
+export function abortInflightLoginAuth(): void {
+  loginAuthAbort?.abort();
+  loginAuthAbort = null;
+}
+
+function takeLoginAuthSignal(): AbortSignal {
+  abortInflightLoginAuth();
+  const ac = new AbortController();
+  loginAuthAbort = ac;
+  return ac.signal;
+}
+
+/**
+ * Accept tokens from the current login attempt: bump cookie epoch (aborting any
+ * in-flight stale-cookie logout) and apply access/session locally.
+ */
+export function acceptLoginSession(data: TokenPair): void {
+  authCookieEpoch += 1;
+  discardCookieAbort?.abort();
+  discardCookieAbort = null;
+  clearLogoutFlag();
+  applyTokens(data);
+}
+
+/**
+ * Late verify may have set HttpOnly lk_refresh while the UI already moved on.
+ * Clear that cookie only when no newer session is open; track logout so OTP waits,
+ * and abort the clear if a newer login is accepted before the response arrives.
+ */
+export function discardStaleVerifyCookie(): void {
+  if (getAccessToken() || getServerSession()) return;
+  const epoch = authCookieEpoch;
+  setLogoutFlag();
+  const ac = new AbortController();
+  discardCookieAbort?.abort();
+  discardCookieAbort = ac;
+  void trackLogoutNetwork(async () => {
+    try {
+      await logoutSession(null, ac.signal);
+      if (epoch !== authCookieEpoch) return;
+      clearLogoutFlag();
+    } catch (e) {
+      if (epoch !== authCookieEpoch) return;
+      if (e instanceof ApiError && e.code === 'NETWORK') return;
+      if (isStaleSessionError(e)) return;
+      clearLogoutFlag();
+    } finally {
+      if (discardCookieAbort === ac) discardCookieAbort = null;
+    }
+  });
+}
 
 export function configureSessionHooks(hooks: {
   refresh: RefreshFn;
@@ -292,13 +353,20 @@ export function requestOtp(phone: string, channel: OtpChannel = 'email'): Promis
 }
 
 export function verifyOtp(requestId: string, code: string): Promise<OtpVerifyResult> {
-  return request('/api/auth/otp/verify', { body: { request_id: requestId, code }, afterLogout: true });
+  const signal = takeLoginAuthSignal();
+  return request('/api/auth/otp/verify', {
+    body: { request_id: requestId, code },
+    afterLogout: true,
+    signal,
+  });
 }
 
 export function selectPatient(selectToken: string, patientId: number): Promise<TokenPair> {
+  const signal = takeLoginAuthSignal();
   return request('/api/auth/otp/select-patient', {
     body: { select_token: selectToken, patient_id: patientId },
     afterLogout: true,
+    signal,
   });
 }
 
@@ -382,18 +450,20 @@ export async function revalidateDisplay(hooks: {
  * Logout with keepalive outside the shared AbortController.
  * Pass session explicitly so it survives local clear (Ш4).
  * Omit session for post-F5 logout-flag recovery (Ш2).
+ * extraSignal aborts an in-flight stale-cookie clear when a newer login wins.
  */
-export function logoutSession(session?: string | null): Promise<void> {
+export function logoutSession(session?: string | null, extraSignal?: AbortSignal): Promise<void> {
   const body: Record<string, string> = {};
   const sid = session === undefined ? getServerSession() : session;
   if (sid) body.session = sid;
   const ac = new AbortController();
   const timer = window.setTimeout(() => ac.abort(), 5_000);
+  const signal = extraSignal ? combineSignals(ac.signal, extraSignal) : ac.signal;
   return request<void>('/api/auth/logout', {
     method: 'POST',
     body,
     retryOn401: false,
-    signal: ac.signal,
+    signal,
     ignoreSessionAbort: true,
   }).finally(() => window.clearTimeout(timer));
 }

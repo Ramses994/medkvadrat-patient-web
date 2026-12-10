@@ -1,13 +1,13 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearLogoutFlag, hasLogoutFlag, setServerSession } from '../session/sessionGate';
+import { clearLogoutFlag, setServerSession } from '../session/sessionGate';
 import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import { LoginScreen } from './LoginScreen';
 
 const requestOtp = vi.fn();
 const verifyOtp = vi.fn();
-const logoutClearingFlag = vi.fn<(...args: unknown[]) => Promise<'ok' | 'keep'>>(async () => 'ok');
+const discardStaleVerifyCookie = vi.fn();
 
 vi.mock('../api/client', () => {
   class ApiError extends Error {
@@ -23,7 +23,7 @@ vi.mock('../api/client', () => {
     ApiError,
     requestOtp: (...args: unknown[]) => requestOtp(...args),
     verifyOtp: (...args: unknown[]) => verifyOtp(...args),
-    logoutClearingFlag: (...args: unknown[]) => logoutClearingFlag(...args),
+    discardStaleVerifyCookie: (...args: unknown[]) => discardStaleVerifyCookie(...args),
   };
 });
 
@@ -98,8 +98,7 @@ describe('LoginScreen stale OTP responses', () => {
   beforeEach(() => {
     requestOtp.mockReset();
     verifyOtp.mockReset();
-    logoutClearingFlag.mockClear();
-    logoutClearingFlag.mockResolvedValue('ok');
+    discardStaleVerifyCookie.mockClear();
     onTokens.mockReset();
     onCandidates.mockReset();
     clearAccessToken();
@@ -202,8 +201,7 @@ describe('LoginScreen stale OTP responses', () => {
 
     expect(onTokens).not.toHaveBeenCalled();
     expect(onCandidates).not.toHaveBeenCalled();
-    expect(hasLogoutFlag()).toBe(true);
-    expect(logoutClearingFlag).toHaveBeenCalled();
+    expect(discardStaleVerifyCookie).toHaveBeenCalled();
   });
 
   it('keeps an already-open newer session when late verify succeeds', async () => {
@@ -222,8 +220,6 @@ describe('LoginScreen stale OTP responses', () => {
     await flush();
 
     expect(onTokens).not.toHaveBeenCalled();
-    expect(logoutClearingFlag).not.toHaveBeenCalled();
-    expect(hasLogoutFlag()).toBe(false);
     expect(getAccessToken()).toBe('newer-access');
   });
 
@@ -240,8 +236,7 @@ describe('LoginScreen stale OTP responses', () => {
     await flush();
 
     expect(onTokens).not.toHaveBeenCalled();
-    expect(logoutClearingFlag).not.toHaveBeenCalled();
-    expect(hasLogoutFlag()).toBe(false);
+    expect(discardStaleVerifyCookie).not.toHaveBeenCalled();
     expect(getAccessToken()).toBe('newer-access');
   });
 });

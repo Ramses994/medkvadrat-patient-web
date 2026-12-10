@@ -1,20 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, logoutClearingFlag, requestOtp, verifyOtp } from '../api/client';
+import { ApiError, discardStaleVerifyCookie, requestOtp, verifyOtp } from '../api/client';
 import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
-import { getServerSession, isStaleSessionError, setLogoutFlag } from '../session/sessionGate';
-import { getAccessToken } from '../session/tokenStore';
+import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
 import { createOtpLoginGate } from '../ui/otpLoginGate';
 import { otpCodeFieldOpen, otpCodeHint, showOtpEmailFallback } from '../ui/otpDelivery';
 import { formatPhoneMask, sanitizeCode, toApiPhone } from '../ui/phone';
-
-/** Drop a late verify Set-Cookie only when no newer session is already open. */
-function discardStaleVerifyCookie(): void {
-  if (getAccessToken() || getServerSession()) return;
-  // Set flag before network so a failed logout still blocks cookie restore on reload.
-  setLogoutFlag();
-  void logoutClearingFlag(null);
-}
 
 type Props = {
   onTokens: (tokens: TokenPair) => void;

@@ -441,14 +441,41 @@ test('late verify logout network failure keeps logout flag and stays logged out 
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
 });
 
-test('late verify after a newer session is open does not revoke the new session', async ({ page }) => {
-  let releaseFirstVerify!: () => void;
-  const firstVerifyGate = new Promise<void>((r) => {
-    releaseFirstVerify = r;
+test('late stale verify and delayed cookie clear keep last successful session after reload', async ({
+  page,
+}) => {
+  let releaseStaleVerify!: () => void;
+  const staleVerifyGate = new Promise<void>((r) => {
+    releaseStaleVerify = r;
+  });
+  let releaseStaleLogout!: () => void;
+  const staleLogoutGate = new Promise<void>((r) => {
+    releaseStaleLogout = r;
   });
   let requestN = 0;
   let verifyN = 0;
-  let logoutHits = 0;
+  let logoutN = 0;
+  let staleVerifyDone = false;
+  let staleLogoutDone = false;
+
+  const profileByAccess: Record<string, { full_name: string; exam: string; doctor: string }> = {
+    'access-stale': {
+      full_name: 'Стейл Профиль',
+      exam: 'Стейл осмотр',
+      doctor: 'Стейл Врач',
+    },
+    'access-fresh': {
+      full_name: 'Свежий Профиль',
+      exam: 'Свежий осмотр',
+      doctor: 'Свежий Врач',
+    },
+  };
+
+  function cookieRefresh(header: string | undefined): string {
+    const m = /(?:^|;\s*)lk_refresh=([^;]+)/.exec(header || '');
+    return m?.[1] ? decodeURIComponent(m[1]) : '';
+  }
+
   await page.route('**/api/auth/otp/request', async (route) => {
     requestN += 1;
     await route.fulfill({
@@ -457,7 +484,7 @@ test('late verify after a newer session is open does not revoke the new session'
       body: JSON.stringify({
         success: true,
         data: {
-          request_id: requestN === 1 ? 'req-a' : 'req-b',
+          request_id: requestN === 1 ? 'req-stale' : 'req-fresh',
           ttl: 300,
           message: 'x',
           delivery: 'email',
@@ -465,23 +492,134 @@ test('late verify after a newer session is open does not revoke the new session'
       }),
     });
   });
+
   await page.route('**/api/auth/otp/verify', async (route) => {
     verifyN += 1;
     if (verifyN === 1) {
-      await firstVerifyGate;
+      await staleVerifyGate;
+      try {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: {
+            'Set-Cookie': 'lk_refresh=refresh-stale; Path=/api/auth; HttpOnly; SameSite=Strict',
+          },
+          body: JSON.stringify({
+            success: true,
+            data: {
+              access: 'access-stale',
+              access_expires_in: 900,
+              session: 'sid-stale',
+            },
+          }),
+        });
+      } catch {
+        // Newer verify may have aborted this attempt before Set-Cookie could apply.
+      }
+      staleVerifyDone = true;
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=refresh-fresh; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: JSON.stringify({
+        success: true,
+        data: {
+          access: 'access-fresh',
+          access_expires_in: 900,
+          session: 'sid-fresh',
+        },
+      }),
+    });
+  });
+
+  await page.route('**/api/auth/logout', async (route) => {
+    logoutN += 1;
+    await staleLogoutGate;
+    try {
+      // Client aborts this clear after acceptLoginSession; do not deliver Max-Age=0.
+      await route.abort('failed');
+    } catch {
+      // Already finished by client abort.
+    }
+    staleLogoutDone = true;
+  });
+
+  await page.route('**/api/auth/refresh', async (route) => {
+    const token = cookieRefresh(route.request().headers()['cookie']);
+    if (token === 'refresh-fresh') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         headers: {
-          'Set-Cookie': 'lk_refresh=stale; Path=/api/auth; HttpOnly; SameSite=Strict',
+          'Set-Cookie': 'lk_refresh=refresh-fresh; Path=/api/auth; HttpOnly; SameSite=Strict',
         },
         body: JSON.stringify({
           success: true,
           data: {
-            access: 'stale-access',
+            access: 'access-fresh',
             access_expires_in: 900,
-            session: 'stale-sid',
+            session: 'sid-fresh',
           },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: false,
+        error: 'UNAUTHORIZED',
+        error_details: { code: 'UNAUTHORIZED', message: 'no' },
+      }),
+    });
+  });
+
+  await page.route('**/api/me/**', async (route) => {
+    const auth = route.request().headers()['authorization'] || '';
+    const access = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    const profile = profileByAccess[access] || profileByAccess['access-fresh'];
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/profile')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            patient_id: 1,
+            full_name: profile.full_name,
+            phone: '',
+            email: '',
+            birth_date: '1990-01-01',
+          },
+        }),
+      });
+      return;
+    }
+    if (path.includes('/appointments')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: [
+            {
+              planning_id: 1,
+              starts_at: '2099-01-01 10:00',
+              duration_min: 20,
+              state: 'scheduled',
+              is_waitlist: false,
+              branch: { id: 1, name: 'Филиал', address: 'Адрес' },
+              doctor: { id: 1, name: profile.doctor },
+              exam_name: profile.exam,
+              confirmation: 'confirmed',
+            },
+          ],
         }),
       });
       return;
@@ -489,28 +627,10 @@ test('late verify after a newer session is open does not revoke the new session'
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      headers: {
-        'Set-Cookie': 'lk_refresh=fresh; Path=/api/auth; HttpOnly; SameSite=Strict',
-      },
-      body: JSON.stringify({
-        success: true,
-        data: {
-          access: 'fresh-access',
-          access_expires_in: 900,
-          session: 'fresh-sid',
-        },
-      }),
+      body: JSON.stringify({ success: true, data: [] }),
     });
   });
-  await page.route('**/api/auth/logout', async (route) => {
-    logoutHits += 1;
-    await route.fulfill({
-      status: 204,
-      headers: {
-        'Set-Cookie': 'lk_refresh=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Strict',
-      },
-    });
-  });
+
   await page.goto('/');
   await page.getByLabel('Телефон').fill('');
   await page.getByLabel('Телефон').fill('+7 900 000-00-00');
@@ -519,17 +639,39 @@ test('late verify after a newer session is open does not revoke the new session'
   await expect(page.getByLabel('Код')).toBeVisible();
   await page.getByLabel('Код').fill('111111');
   await page.getByRole('button', { name: 'Войти' }).click();
+
+  // Invalidate the in-flight verify, then let it complete so discard-logout starts and is held.
   await page.getByRole('radio', { name: 'MAX' }).click();
+  releaseStaleVerify();
+  await expect.poll(() => staleVerifyDone).toBe(true);
+  await expect.poll(() => logoutN).toBeGreaterThan(0);
+
   await page.getByRole('radio', { name: 'E-mail' }).click();
+  // OTP waits up to logout settle timeout while the stale clear is held.
+  await expect(page.getByRole('button', { name: 'Получить код' })).toBeEnabled({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Получить код' }).click();
-  await expect(page.getByLabel('Код')).toBeVisible();
+  await expect(page.getByLabel('Код')).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Код').fill('222222');
   await page.getByRole('button', { name: 'Войти' }).click();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Свежий осмотр')).toBeVisible();
+  await expect(page.getByText('Стейл осмотр')).toHaveCount(0);
+
+  // Finish the delayed stale clear after the new session is already open.
+  releaseStaleLogout();
+  await expect.poll(() => staleLogoutDone).toBe(true);
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible();
-  releaseFirstVerify();
-  await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Вход' })).toHaveCount(0);
-  expect(logoutHits).toBe(0);
+  await expect(page.getByText('Свежий осмотр')).toBeVisible();
+  const refresh = (await page.context().cookies()).find((c) => c.name === 'lk_refresh');
+  expect(refresh?.value).toBe('refresh-fresh');
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Свежий осмотр')).toBeVisible();
+  await expect(page.getByText('Стейл осмотр')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Профиль' }).click();
+  await expect(page.getByText('Свежий Профиль')).toBeVisible();
+  await expect(page.getByText('Стейл Профиль')).toHaveCount(0);
 });
 
 test('insecure context shows https screen and makes zero API requests', async ({ page }) => {

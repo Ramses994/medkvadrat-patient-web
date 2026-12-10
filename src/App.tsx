@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  applyTokens,
+  acceptLoginSession,
   canDisplayPatientData,
   clearAccessSchedule,
   configureSessionHooks,
@@ -22,7 +22,6 @@ import { SelectProfileScreen } from './screens/SelectProfileScreen';
 import { shouldWatchIdle, startIdleWatch } from './session/idle';
 import {
   advanceSession,
-  clearLogoutFlag,
   getGeneration,
   getServerSession,
   hasLogoutFlag,
@@ -78,8 +77,7 @@ export function App() {
   const enterCabinet = useCallback((tokens: TokenPair) => {
     advanceSession();
     resetSharedRefresh();
-    clearLogoutFlag();
-    applyTokens(tokens);
+    acceptLoginSession(tokens);
     cabinetTab.current = 'appointments';
     setPhase({ kind: 'cabinet', tab: 'appointments' });
   }, []);
