@@ -221,7 +221,7 @@ test('MAX_UNAVAILABLE shows message and email fallback uses channel email', asyn
   expect(channels).toEqual(['max', 'email']);
 });
 
-test('code screen: unknown delivery → neutral hint', async ({ page }) => {
+test('code screen: unknown delivery keeps code field closed', async ({ page }) => {
   await page.route('**/api/auth/otp/request', async (route) => {
     await route.fulfill({
       status: 200,
@@ -236,7 +236,57 @@ test('code screen: unknown delivery → neutral hint', async ({ page }) => {
   await page.getByLabel('Телефон').fill('');
   await page.getByLabel('Телефон').fill('+7 900 000-00-00');
   await page.getByRole('button', { name: 'Получить код' }).click();
-  await expect(page.getByText('Введите код', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Код')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+});
+
+test('late verify after channel change does not keep session on reload', async ({ page }) => {
+  let releaseVerify!: () => void;
+  const verifyGate = new Promise<void>((r) => {
+    releaseVerify = r;
+  });
+  await page.route('**/api/auth/otp/request', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-late', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/verify', async (route) => {
+    await verifyGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          access: 'late-access',
+          access_expires_in: 900,
+          session: 'late-sid',
+          refresh: 'late-refresh',
+          refresh_expires_in: 86400,
+        },
+      }),
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  await page.getByLabel('Код').fill('123456');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  releaseVerify();
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
 });
 
 test('insecure context shows https screen and makes zero API requests', async ({ page }) => {
