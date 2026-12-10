@@ -5,6 +5,7 @@ import { LoginScreen } from './LoginScreen';
 
 const requestOtp = vi.fn();
 const verifyOtp = vi.fn();
+const logoutClearingFlag = vi.fn<(...args: unknown[]) => Promise<'ok'>>(async () => 'ok');
 
 vi.mock('../api/client', () => {
   class ApiError extends Error {
@@ -20,6 +21,7 @@ vi.mock('../api/client', () => {
     ApiError,
     requestOtp: (...args: unknown[]) => requestOtp(...args),
     verifyOtp: (...args: unknown[]) => verifyOtp(...args),
+    logoutClearingFlag: (...args: unknown[]) => logoutClearingFlag(...args),
   };
 });
 
@@ -57,6 +59,7 @@ describe('LoginScreen stale OTP responses', () => {
   beforeEach(() => {
     requestOtp.mockReset();
     verifyOtp.mockReset();
+    logoutClearingFlag.mockClear();
     onTokens.mockReset();
     onCandidates.mockReset();
     host = document.createElement('div');
@@ -138,7 +141,7 @@ describe('LoginScreen stale OTP responses', () => {
     expect(onCandidates).not.toHaveBeenCalled();
   });
 
-  it('does not open profile select from a late verify after channel change', async () => {
+  it('discards late single-profile verify and clears session after channel change', async () => {
     requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
     let resolveVerify!: (v: unknown) => void;
     const verifyPending = new Promise((r) => {
@@ -171,16 +174,16 @@ describe('LoginScreen stale OTP responses', () => {
     });
     await act(async () => {
       resolveVerify({
-        select_token: 'sel-late',
-        patient_candidates: [
-          { patient_id: 1, label: 'Профиль 1' },
-          { patient_id: 2, label: 'Профиль 2' },
-        ],
+        access: 'late-access',
+        access_expires_in: 900,
+        session: 'late-sid',
       });
       await verifyPending;
     });
     await flush();
 
+    expect(onTokens).not.toHaveBeenCalled();
     expect(onCandidates).not.toHaveBeenCalled();
+    expect(logoutClearingFlag).toHaveBeenCalled();
   });
 });

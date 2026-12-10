@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, requestOtp, verifyOtp } from '../api/client';
+import { ApiError, logoutClearingFlag, requestOtp, verifyOtp } from '../api/client';
 import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
-import { isStaleSessionError } from '../session/sessionGate';
+import { isStaleSessionError, setServerSession } from '../session/sessionGate';
+import { clearAccessToken } from '../session/tokenStore';
 import { ErrorBox } from '../ui/ErrorBox';
 import { createOtpLoginGate } from '../ui/otpLoginGate';
 import { otpCodeFieldOpen, otpCodeHint, showOtpEmailFallback } from '../ui/otpDelivery';
@@ -87,7 +88,13 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     setBusy(true);
     try {
       const res: OtpVerifyResult = await verifyOtp(requestId, code);
-      if (!verifyGate.current.isCurrent(gen)) return;
+      if (!verifyGate.current.isCurrent(gen)) {
+        // Web verify may already have set HttpOnly lk_refresh via Set-Cookie — clear it.
+        clearAccessToken();
+        setServerSession(null);
+        void logoutClearingFlag(null);
+        return;
+      }
       if (res.patient_candidates && res.patient_candidates.length > 0) {
         if (!res.select_token) {
           setErr({ code: 'INTERNAL', status: 500 });
@@ -102,7 +109,12 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       }
       setErr({ code: 'INTERNAL', status: 500 });
     } catch (e) {
-      if (!verifyGate.current.isCurrent(gen)) return;
+      if (!verifyGate.current.isCurrent(gen)) {
+        clearAccessToken();
+        setServerSession(null);
+        void logoutClearingFlag(null);
+        return;
+      }
       if (isStaleSessionError(e)) return;
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });

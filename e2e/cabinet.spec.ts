@@ -240,35 +240,84 @@ test('code screen: unknown delivery keeps code field closed', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
 });
 
-test('late verify after channel change does not keep session on reload', async ({ page }) => {
-  let releaseVerify!: () => void;
-  const verifyGate = new Promise<void>((r) => {
-    releaseVerify = r;
+test('late single-profile verify after second attempt clears cookie and stays logged out', async ({ page }) => {
+  let releaseFirstVerify!: () => void;
+  const firstVerifyGate = new Promise<void>((r) => {
+    releaseFirstVerify = r;
   });
+  let requestN = 0;
+  let verifyN = 0;
+  let logoutHits = 0;
   await page.route('**/api/auth/otp/request', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        success: true,
-        data: { request_id: 'req-late', ttl: 300, message: 'x', delivery: 'email' },
-      }),
-    });
-  });
-  await page.route('**/api/auth/otp/verify', async (route) => {
-    await verifyGate;
+    requestN += 1;
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
         success: true,
         data: {
-          access: 'late-access',
-          access_expires_in: 900,
-          session: 'late-sid',
-          refresh: 'late-refresh',
-          refresh_expires_in: 86400,
+          request_id: requestN === 1 ? 'req-late-1' : 'req-late-2',
+          ttl: 300,
+          message: 'x',
+          delivery: 'email',
         },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/verify', async (route) => {
+    verifyN += 1;
+    if (verifyN === 1) {
+      await firstVerifyGate;
+      // Real web verify sets HttpOnly cookie (no refresh in JSON).
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: {
+          'Set-Cookie': 'lk_refresh=late-refresh; Path=/api/auth; HttpOnly; SameSite=Strict',
+        },
+        body: JSON.stringify({
+          success: true,
+          data: {
+            access: 'late-access',
+            access_expires_in: 900,
+            session: 'late-sid',
+          },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          select_token: 'sel-2',
+          patient_candidates: [
+            { patient_id: 1, label: 'Профиль 1' },
+            { patient_id: 2, label: 'Профиль 2' },
+          ],
+        },
+      }),
+    });
+  });
+  await page.route('**/api/auth/logout', async (route) => {
+    logoutHits += 1;
+    await route.fulfill({
+      status: 204,
+      headers: {
+        'Set-Cookie': 'lk_refresh=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Strict',
+      },
+    });
+  });
+  await page.route('**/api/auth/refresh', async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: false,
+        error: 'UNAUTHORIZED',
+        error_details: { code: 'UNAUTHORIZED', message: 'no' },
       }),
     });
   });
@@ -280,10 +329,19 @@ test('late verify after channel change does not keep session on reload', async (
   await expect(page.getByLabel('Код')).toBeVisible();
   await page.getByLabel('Код').fill('123456');
   await page.getByRole('button', { name: 'Войти' }).click();
+  // Second attempt: channel change + new request invalidates the in-flight verify generation.
   await page.getByRole('radio', { name: 'MAX' }).click();
-  releaseVerify();
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  releaseFirstVerify();
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+  await expect.poll(() => logoutHits).toBeGreaterThan(0);
+  await expect.poll(() => requestN).toBe(2);
+  const cookies = await page.context().cookies();
+  const refresh = cookies.find((c) => c.name === 'lk_refresh');
+  expect(!refresh || refresh.value === '').toBeTruthy();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
