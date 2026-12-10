@@ -201,10 +201,13 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 401, 'OTP_INVALID', 'Неверный код');
       }
       if (row.kind === 'multi') {
+        const selectToken = `sel-${body.request_id}`;
+        otp.set(selectToken, { phone: row.phone, kind: 'select', requestId: body.request_id });
         return ok(res, {
+          select_token: selectToken,
           patient_candidates: [
-            { patient_id: PROFILE_A.patient_id, full_name: PROFILE_A.full_name, masked_email: 'i***@example.test' },
-            { patient_id: PROFILE_B.patient_id, full_name: PROFILE_B.full_name, masked_email: 'm***@example.test' },
+            { patient_id: PROFILE_A.patient_id, label: 'Профиль 1' },
+            { patient_id: PROFILE_B.patient_id, label: 'Профиль 2' },
           ],
         });
       }
@@ -220,7 +223,10 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && path === '/api/auth/otp/select-patient') {
       const body = await readBody(req);
-      if (!otp.has(String(body.request_id || ''))) return fail(res, 401, 'OTP_INVALID', 'Неверный код');
+      const selectToken = String(body.select_token || '');
+      const proof = otp.get(selectToken);
+      if (!proof || proof.kind !== 'select') return fail(res, 401, 'OTP_INVALID', 'Неверный код');
+      otp.delete(selectToken);
       const web = isWeb(req);
       const prev = web ? cookieRefresh(req) : '';
       if (prev && refreshByToken.has(prev)) revokeSid(refreshByToken.get(prev).sid);

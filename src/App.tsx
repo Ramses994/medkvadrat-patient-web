@@ -45,7 +45,7 @@ type Phase =
   | { kind: 'waiting' }
   | { kind: 'checking' }
   | { kind: 'login' }
-  | { kind: 'select'; requestId: string; candidates: PatientCandidate[] }
+  | { kind: 'select'; selectToken: string; candidates: PatientCandidate[] }
   | { kind: 'cabinet'; tab: Tab };
 
 export function App() {
@@ -318,15 +318,15 @@ export function App() {
       {phase.kind === 'login' ? (
         <LoginScreen
           onTokens={(tokens) => enterCabinet(tokens)}
-          onCandidates={(requestId, candidates) =>
-            setPhase({ kind: 'select', requestId, candidates })
+          onCandidates={(selectToken, candidates) =>
+            setPhase({ kind: 'select', selectToken, candidates })
           }
         />
       ) : null}
 
       {phase.kind === 'select' ? (
         <SelectProfileScreen
-          requestId={phase.requestId}
+          selectToken={phase.selectToken}
           candidates={phase.candidates}
           onTokens={(tokens) => enterCabinet(tokens)}
           onBack={showLogin}

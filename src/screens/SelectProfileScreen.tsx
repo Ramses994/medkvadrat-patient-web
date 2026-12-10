@@ -5,13 +5,13 @@ import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
 
 type Props = {
-  requestId: string;
+  selectToken: string;
   candidates: PatientCandidate[];
   onTokens: (tokens: TokenPair) => void;
   onBack: () => void;
 };
 
-export function SelectProfileScreen({ requestId, candidates, onTokens, onBack }: Props) {
+export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
 
@@ -19,7 +19,7 @@ export function SelectProfileScreen({ requestId, candidates, onTokens, onBack }:
     setErr(null);
     setBusy(true);
     try {
-      const tok = await selectPatient(requestId, id);
+      const tok = await selectPatient(selectToken, id);
       onTokens(tok);
     } catch (e) {
       if (isStaleSessionError(e)) return;
@@ -42,8 +42,7 @@ export function SelectProfileScreen({ requestId, candidates, onTokens, onBack }:
           disabled={busy}
           onClick={() => void choose(c.patient_id)}
         >
-          <strong>{c.full_name}</strong>
-          {c.masked_email ? <div className="muted">{c.masked_email}</div> : null}
+          <strong>{c.label || 'Профиль'}</strong>
         </button>
       ))}
       <button type="button" className="btn ghost" disabled={busy} onClick={onBack}>

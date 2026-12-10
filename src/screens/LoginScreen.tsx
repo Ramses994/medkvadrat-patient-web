@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, requestOtp, verifyOtp } from '../api/client';
 import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
-import { otpCodeHint } from '../ui/otpDelivery';
+import { createOtpLoginGate } from '../ui/otpLoginGate';
+import { otpCodeFieldOpen, otpCodeHint, showOtpEmailFallback } from '../ui/otpDelivery';
 import { formatPhoneMask, sanitizeCode, toApiPhone } from '../ui/phone';
 
 type Props = {
   onTokens: (tokens: TokenPair) => void;
-  onCandidates: (requestId: string, candidates: PatientCandidate[]) => void;
+  onCandidates: (selectToken: string, candidates: PatientCandidate[]) => void;
 };
 
 const RESEND_SEC = 60;
@@ -22,6 +23,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const sendGate = useRef(createOtpLoginGate());
+  const verifyGate = useRef(createOtpLoginGate());
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -29,38 +32,68 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     return () => window.clearTimeout(t);
   }, [cooldown]);
 
-  async function sendCode(nextChannel: OtpChannel = channel) {
+  function resetOtpUi() {
+    setRequestId(null);
+    setDelivery(undefined);
+    setCode('');
+    setCooldown(0);
     setErr(null);
+  }
+
+  async function sendCode(nextChannel: OtpChannel = channel) {
     const apiPhone = toApiPhone(phone);
     if (!apiPhone) {
       setErr({ code: 'VALIDATION' });
       return;
     }
+    const gen = sendGate.current.begin();
+    verifyGate.current.invalidate();
     setBusy(true);
+    setErr(null);
+    setCode('');
+    setRequestId(null);
+    setDelivery(undefined);
+    setCooldown(0);
     try {
       const res = await requestOtp(apiPhone, nextChannel);
+      if (!sendGate.current.isCurrent(gen)) return;
       setChannel(nextChannel);
-      setRequestId(res.request_id);
       setDelivery(res.delivery);
+      if (!otpCodeFieldOpen(res.delivery)) {
+        setRequestId(null);
+        setCooldown(0);
+        return;
+      }
+      setRequestId(res.request_id);
       setCooldown(RESEND_SEC);
-      setCode('');
     } catch (e) {
+      if (!sendGate.current.isCurrent(gen)) return;
       if (isStaleSessionError(e)) return;
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
+      setRequestId(null);
+      setDelivery(undefined);
+      setCode('');
+      setCooldown(0);
     } finally {
-      setBusy(false);
+      if (sendGate.current.isCurrent(gen)) setBusy(false);
     }
   }
 
   async function submitCode() {
     if (!requestId || !code) return;
+    const gen = verifyGate.current.begin();
     setErr(null);
     setBusy(true);
     try {
       const res: OtpVerifyResult = await verifyOtp(requestId, code);
+      if (!verifyGate.current.isCurrent(gen)) return;
       if (res.patient_candidates && res.patient_candidates.length > 0) {
-        onCandidates(requestId, res.patient_candidates);
+        if (!res.select_token) {
+          setErr({ code: 'INTERNAL', status: 500 });
+          return;
+        }
+        onCandidates(res.select_token, res.patient_candidates);
         return;
       }
       if (res.access) {
@@ -69,15 +102,17 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       }
       setErr({ code: 'INTERNAL', status: 500 });
     } catch (e) {
+      if (!verifyGate.current.isCurrent(gen)) return;
       if (isStaleSessionError(e)) return;
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
     } finally {
-      setBusy(false);
+      if (verifyGate.current.isCurrent(gen)) setBusy(false);
     }
   }
 
-  const showEmailFallback = err?.code === 'MAX_NOT_LINKED' || err?.code === 'MAX_UNAVAILABLE';
+  const showEmailFallback = showOtpEmailFallback({ delivery, errorCode: err?.code });
+  const showCodeField = requestId !== null && otpCodeFieldOpen(delivery);
 
   return (
     <section className="panel stack">
@@ -90,7 +125,16 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
           inputMode="tel"
           autoComplete="tel"
           value={phone}
-          onChange={(e) => setPhone(formatPhoneMask(e.target.value))}
+          onChange={(e) => {
+            const next = formatPhoneMask(e.target.value);
+            setPhone(next);
+            if (next !== phone) {
+              sendGate.current.invalidate();
+              verifyGate.current.invalidate();
+              setBusy(false);
+              resetOtpUi();
+            }
+          }}
           aria-label="Телефон"
         />
       </label>
@@ -103,8 +147,14 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
             className={channel === 'max' ? 'btn primary' : 'btn'}
             role="radio"
             aria-checked={channel === 'max'}
-            disabled={busy}
-            onClick={() => setChannel('max')}
+            onClick={() => {
+              if (channel === 'max') return;
+              sendGate.current.invalidate();
+              verifyGate.current.invalidate();
+              setBusy(false);
+              setChannel('max');
+              resetOtpUi();
+            }}
           >
             MAX
           </button>
@@ -113,8 +163,14 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
             className={channel === 'email' ? 'btn primary' : 'btn'}
             role="radio"
             aria-checked={channel === 'email'}
-            disabled={busy}
-            onClick={() => setChannel('email')}
+            onClick={() => {
+              if (channel === 'email') return;
+              sendGate.current.invalidate();
+              verifyGate.current.invalidate();
+              setBusy(false);
+              setChannel('email');
+              resetOtpUi();
+            }}
           >
             E-mail
           </button>
@@ -130,7 +186,9 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
         {cooldown > 0 ? `Повтор через ${cooldown} с` : 'Получить код'}
       </button>
 
-      {requestId ? (
+      {delivery === 'none' && !showCodeField ? <p className="hint">{otpCodeHint('none')}</p> : null}
+
+      {showCodeField ? (
         <>
           <p className="hint">{otpCodeHint(delivery)}</p>
           <label>

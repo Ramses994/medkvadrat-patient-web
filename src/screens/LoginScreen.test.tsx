@@ -1,0 +1,186 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LoginScreen } from './LoginScreen';
+
+const requestOtp = vi.fn();
+const verifyOtp = vi.fn();
+
+vi.mock('../api/client', () => {
+  class ApiError extends Error {
+    constructor(
+      readonly code: string,
+      readonly status: number,
+      readonly retryable = false,
+    ) {
+      super(code);
+    }
+  }
+  return {
+    ApiError,
+    requestOtp: (...args: unknown[]) => requestOtp(...args),
+    verifyOtp: (...args: unknown[]) => verifyOtp(...args),
+  };
+});
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
+async function setPhone(host: HTMLElement, digits: string) {
+  const phone = host.querySelector('input[aria-label="Телефон"]') as HTMLInputElement;
+  await act(async () => {
+    const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    proto?.call(phone, digits);
+    phone.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
+}
+
+function clickNamed(host: HTMLElement, name: string) {
+  const btn = Array.from(host.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === name);
+  if (!btn) throw new Error(`missing button ${name}`);
+  btn.click();
+}
+
+describe('LoginScreen stale OTP responses', () => {
+  let root: Root;
+  let host: HTMLDivElement;
+  const onTokens = vi.fn();
+  const onCandidates = vi.fn();
+
+  beforeEach(() => {
+    requestOtp.mockReset();
+    verifyOtp.mockReset();
+    onTokens.mockReset();
+    onCandidates.mockReset();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  it('ignores a late confirmed email send after phone change and a newer none attempt', async () => {
+    let resolveFirst!: (v: unknown) => void;
+    const first = new Promise((r) => {
+      resolveFirst = r;
+    });
+    requestOtp
+      .mockImplementationOnce(() => first)
+      .mockResolvedValueOnce({ request_id: 'req-new', ttl: 300, message: 'x', delivery: 'none' });
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+    });
+    expect(requestOtp).toHaveBeenCalledTimes(1);
+
+    await setPhone(host, '9000000001');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[1]?.value;
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+
+    await act(async () => {
+      resolveFirst({ request_id: 'req-old', ttl: 300, message: 'x', delivery: 'email' });
+      await first;
+    });
+    await flush();
+
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+    expect(onCandidates).not.toHaveBeenCalled();
+  });
+
+  it('clears code field on MAX_NOT_LINKED after a prior confirmed delivery', async () => {
+    const { ApiError } = await import('../api/client');
+    requestOtp
+      .mockResolvedValueOnce({ request_id: 'req-ok', ttl: 300, message: 'x', delivery: 'max' })
+      .mockRejectedValueOnce(new ApiError('MAX_NOT_LINKED', 404, false));
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[0]?.value;
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).not.toBeNull();
+
+    await act(async () => {
+      clickNamed(host, 'E-mail');
+      clickNamed(host, 'MAX');
+    });
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[1]?.value.catch(() => undefined);
+    });
+    await flush();
+
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+    expect(onCandidates).not.toHaveBeenCalled();
+  });
+
+  it('does not open profile select from a late verify after channel change', async () => {
+    requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
+    let resolveVerify!: (v: unknown) => void;
+    const verifyPending = new Promise((r) => {
+      resolveVerify = r;
+    });
+    verifyOtp.mockImplementationOnce(() => verifyPending);
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[0]?.value;
+    });
+    await flush();
+
+    const codeInput = host.querySelector('input[aria-label="Код"]') as HTMLInputElement;
+    expect(codeInput).not.toBeNull();
+    await act(async () => {
+      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      proto?.call(codeInput, 'ABCDEF');
+      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      clickNamed(host, 'Войти');
+    });
+    await act(async () => {
+      clickNamed(host, 'E-mail');
+    });
+    await act(async () => {
+      resolveVerify({
+        select_token: 'sel-late',
+        patient_candidates: [
+          { patient_id: 1, label: 'Профиль 1' },
+          { patient_id: 2, label: 'Профиль 2' },
+        ],
+      });
+      await verifyPending;
+    });
+    await flush();
+
+    expect(onCandidates).not.toHaveBeenCalled();
+  });
+});

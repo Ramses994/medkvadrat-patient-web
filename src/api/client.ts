@@ -295,9 +295,9 @@ export function verifyOtp(requestId: string, code: string): Promise<OtpVerifyRes
   return request('/api/auth/otp/verify', { body: { request_id: requestId, code }, afterLogout: true });
 }
 
-export function selectPatient(requestId: string, patientId: number): Promise<TokenPair> {
+export function selectPatient(selectToken: string, patientId: number): Promise<TokenPair> {
   return request('/api/auth/otp/select-patient', {
-    body: { request_id: requestId, patient_id: patientId },
+    body: { select_token: selectToken, patient_id: patientId },
     afterLogout: true,
   });
 }

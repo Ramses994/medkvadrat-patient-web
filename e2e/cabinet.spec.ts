@@ -82,6 +82,29 @@ test('code screen: max delivery text', async ({ page }) => {
   await expect(page.getByText('Код отправлен в MAX')).toBeVisible();
 });
 
+test('MAX delivery none shows hint and email fallback without code field', async ({ page }) => {
+  await page.route('**/api/auth/otp/request', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-none', ttl: 300, message: 'x', delivery: 'none' },
+      }),
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(
+    page.getByText('Код не отправлен. Получите код на e-mail или привяжите номер в MAX.'),
+  ).toBeVisible();
+  await expect(page.getByLabel('Код')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Получить код на e-mail' })).toBeVisible();
+});
+
 test('MAX_NOT_LINKED shows message and email fallback uses channel email', async ({ page }) => {
   const channels: string[] = [];
   await page.route('**/api/auth/otp/request', async (route) => {
@@ -119,6 +142,46 @@ test('MAX_NOT_LINKED shows message and email fallback uses channel email', async
   await page.getByRole('button', { name: 'Получить код на e-mail' }).click();
   await expect(page.getByText('Код отправлен на e-mail из карточки')).toBeVisible();
   expect(channels).toEqual(['max', 'email']);
+});
+
+test('MAX_NOT_LINKED after prior max delivery clears code field', async ({ page }) => {
+  let n = 0;
+  await page.route('**/api/auth/otp/request', async (route) => {
+    n += 1;
+    if (n === 1) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: { request_id: 'req-max-ok', ttl: 300, message: 'x', delivery: 'max' },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 404,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: false,
+        error: 'MAX_NOT_LINKED',
+        error_details: { code: 'MAX_NOT_LINKED', message: 'no' },
+      }),
+    });
+  });
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(
+    page.getByText('Этот номер не привязан к MAX. Получите код на e-mail или привяжите номер в боте.'),
+  ).toBeVisible();
+  await expect(page.getByLabel('Код')).toHaveCount(0);
 });
 
 test('MAX_UNAVAILABLE shows message and email fallback uses channel email', async ({ page }) => {
@@ -210,7 +273,7 @@ test('profile shows API phone/email as-is and one logout button', async ({ page 
 test('login with profile choice', async ({ page }) => {
   await login(page, '+7 900 000-00-01', '123456');
   await expect(page.getByRole('heading', { name: 'Выберите профиль' })).toBeVisible();
-  await page.getByRole('button', { name: /Иванов Иван Иванович/ }).click();
+  await page.getByRole('button', { name: 'Профиль 1' }).click();
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible();
 });
 
