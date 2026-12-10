@@ -20,6 +20,8 @@ export function errorText(code: string | undefined, status?: number): string {
       return 'Не получилось отправить код на e-mail. Выберите вход через MAX или попробуйте позже.';
     case 'VALIDATION':
       return 'Проверьте введённые данные';
+    case 'FORBIDDEN':
+      return 'Доступ с этого адреса не разрешён. Откройте кабинет по адресу, который указала клиника.';
     default:
       break;
   }
@@ -28,6 +30,9 @@ export function errorText(code: string | undefined, status?: number): string {
   }
   if (status === 401 || code === 'UNAUTHORIZED') {
     return 'Сессия истекла. Войдите снова';
+  }
+  if (status === 403) {
+    return 'Доступ с этого адреса не разрешён. Откройте кабинет по адресу, который указала клиника.';
   }
   return 'Сервис временно недоступен';
 }
