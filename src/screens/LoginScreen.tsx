@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, logoutClearingFlag, requestOtp, verifyOtp } from '../api/client';
 import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
-import { isStaleSessionError, setServerSession } from '../session/sessionGate';
-import { clearAccessToken } from '../session/tokenStore';
+import { getServerSession, isStaleSessionError, setLogoutFlag } from '../session/sessionGate';
+import { getAccessToken } from '../session/tokenStore';
 import { ErrorBox } from '../ui/ErrorBox';
 import { createOtpLoginGate } from '../ui/otpLoginGate';
 import { otpCodeFieldOpen, otpCodeHint, showOtpEmailFallback } from '../ui/otpDelivery';
 import { formatPhoneMask, sanitizeCode, toApiPhone } from '../ui/phone';
+
+/** Drop a late verify Set-Cookie only when no newer session is already open. */
+function discardStaleVerifyCookie(): void {
+  if (getAccessToken() || getServerSession()) return;
+  // Set flag before network so a failed logout still blocks cookie restore on reload.
+  setLogoutFlag();
+  void logoutClearingFlag(null);
+}
 
 type Props = {
   onTokens: (tokens: TokenPair) => void;
@@ -89,10 +97,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     try {
       const res: OtpVerifyResult = await verifyOtp(requestId, code);
       if (!verifyGate.current.isCurrent(gen)) {
-        // Web verify may already have set HttpOnly lk_refresh via Set-Cookie — clear it.
-        clearAccessToken();
-        setServerSession(null);
-        void logoutClearingFlag(null);
+        // Late success may have set HttpOnly cookie; never revoke a newer open session.
+        if (res.access) discardStaleVerifyCookie();
         return;
       }
       if (res.patient_candidates && res.patient_candidates.length > 0) {
@@ -109,12 +115,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       }
       setErr({ code: 'INTERNAL', status: 500 });
     } catch (e) {
-      if (!verifyGate.current.isCurrent(gen)) {
-        clearAccessToken();
-        setServerSession(null);
-        void logoutClearingFlag(null);
-        return;
-      }
+      // Late error must not clear an already-open newer session or trigger logout.
+      if (!verifyGate.current.isCurrent(gen)) return;
       if (isStaleSessionError(e)) return;
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });

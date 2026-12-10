@@ -1,11 +1,13 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearLogoutFlag, hasLogoutFlag, setServerSession } from '../session/sessionGate';
+import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import { LoginScreen } from './LoginScreen';
 
 const requestOtp = vi.fn();
 const verifyOtp = vi.fn();
-const logoutClearingFlag = vi.fn<(...args: unknown[]) => Promise<'ok'>>(async () => 'ok');
+const logoutClearingFlag = vi.fn<(...args: unknown[]) => Promise<'ok' | 'keep'>>(async () => 'ok');
 
 vi.mock('../api/client', () => {
   class ApiError extends Error {
@@ -50,18 +52,59 @@ function clickNamed(host: HTMLElement, name: string) {
   btn.click();
 }
 
+async function startHeldVerify(host: HTMLElement, RootRender: Root) {
+  requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
+  let resolveVerify!: (v: unknown) => void;
+  let rejectVerify!: (e: unknown) => void;
+  const verifyPending = new Promise((resolve, reject) => {
+    resolveVerify = resolve;
+    rejectVerify = reject;
+  });
+  verifyOtp.mockImplementationOnce(() => verifyPending);
+
+  await act(async () => {
+    RootRender.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+  });
+  await setPhone(host, '9000000000');
+  await act(async () => {
+    clickNamed(host, 'Получить код');
+    await requestOtp.mock.results[0]?.value;
+  });
+  await flush();
+
+  const codeInput = host.querySelector('input[aria-label="Код"]') as HTMLInputElement;
+  expect(codeInput).not.toBeNull();
+  await act(async () => {
+    const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    proto?.call(codeInput, 'ABCDEF');
+    codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => {
+    clickNamed(host, 'Войти');
+  });
+  await act(async () => {
+    clickNamed(host, 'E-mail');
+  });
+  return { resolveVerify, rejectVerify, verifyPending };
+}
+
+const onTokens = vi.fn();
+const onCandidates = vi.fn();
+
 describe('LoginScreen stale OTP responses', () => {
   let root: Root;
   let host: HTMLDivElement;
-  const onTokens = vi.fn();
-  const onCandidates = vi.fn();
 
   beforeEach(() => {
     requestOtp.mockReset();
     verifyOtp.mockReset();
     logoutClearingFlag.mockClear();
+    logoutClearingFlag.mockResolvedValue('ok');
     onTokens.mockReset();
     onCandidates.mockReset();
+    clearAccessToken();
+    setServerSession(null);
+    clearLogoutFlag();
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -70,6 +113,9 @@ describe('LoginScreen stale OTP responses', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    clearAccessToken();
+    setServerSession(null);
+    clearLogoutFlag();
   });
 
   it('ignores a late confirmed email send after phone change and a newer none attempt', async () => {
@@ -141,37 +187,9 @@ describe('LoginScreen stale OTP responses', () => {
     expect(onCandidates).not.toHaveBeenCalled();
   });
 
-  it('discards late single-profile verify and clears session after channel change', async () => {
-    requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
-    let resolveVerify!: (v: unknown) => void;
-    const verifyPending = new Promise((r) => {
-      resolveVerify = r;
-    });
-    verifyOtp.mockImplementationOnce(() => verifyPending);
+  it('discards late single-profile verify cookie when no newer session is open', async () => {
+    const { resolveVerify, verifyPending } = await startHeldVerify(host, root);
 
-    await act(async () => {
-      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
-    });
-    await setPhone(host, '9000000000');
-    await act(async () => {
-      clickNamed(host, 'Получить код');
-      await requestOtp.mock.results[0]?.value;
-    });
-    await flush();
-
-    const codeInput = host.querySelector('input[aria-label="Код"]') as HTMLInputElement;
-    expect(codeInput).not.toBeNull();
-    await act(async () => {
-      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      proto?.call(codeInput, 'ABCDEF');
-      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () => {
-      clickNamed(host, 'Войти');
-    });
-    await act(async () => {
-      clickNamed(host, 'E-mail');
-    });
     await act(async () => {
       resolveVerify({
         access: 'late-access',
@@ -184,6 +202,46 @@ describe('LoginScreen stale OTP responses', () => {
 
     expect(onTokens).not.toHaveBeenCalled();
     expect(onCandidates).not.toHaveBeenCalled();
+    expect(hasLogoutFlag()).toBe(true);
     expect(logoutClearingFlag).toHaveBeenCalled();
+  });
+
+  it('keeps an already-open newer session when late verify succeeds', async () => {
+    const { resolveVerify, verifyPending } = await startHeldVerify(host, root);
+    setAccessToken('newer-access');
+    setServerSession('newer-sid');
+
+    await act(async () => {
+      resolveVerify({
+        access: 'late-access',
+        access_expires_in: 900,
+        session: 'late-sid',
+      });
+      await verifyPending;
+    });
+    await flush();
+
+    expect(onTokens).not.toHaveBeenCalled();
+    expect(logoutClearingFlag).not.toHaveBeenCalled();
+    expect(hasLogoutFlag()).toBe(false);
+    expect(getAccessToken()).toBe('newer-access');
+  });
+
+  it('keeps an already-open newer session when late verify fails', async () => {
+    const { ApiError } = await import('../api/client');
+    const { rejectVerify, verifyPending } = await startHeldVerify(host, root);
+    setAccessToken('newer-access');
+    setServerSession('newer-sid');
+
+    await act(async () => {
+      rejectVerify(new ApiError('OTP_INVALID', 401, false));
+      await verifyPending.catch(() => undefined);
+    });
+    await flush();
+
+    expect(onTokens).not.toHaveBeenCalled();
+    expect(logoutClearingFlag).not.toHaveBeenCalled();
+    expect(hasLogoutFlag()).toBe(false);
+    expect(getAccessToken()).toBe('newer-access');
   });
 });
