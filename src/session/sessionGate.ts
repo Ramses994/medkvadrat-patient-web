@@ -2,6 +2,8 @@
 
 export const CABINET_LOCK = 'lk-cabinet';
 export const LOGOUT_FLAG = 'lk_logout';
+/** Durable mark that select-patient may have set a cookie without an accepted session. */
+export const LOGIN_PENDING_FLAG = 'lk_login_pending';
 export const LOGOUT_TIMEOUT_MS = 5_000;
 export const REFRESH_RACE_RETRY_MS = 300;
 export const ACCESS_REFRESH_SKEW_MS = 30_000;
@@ -72,6 +74,11 @@ export function waitForLogoutSettled(): Promise<void> {
   return logoutWait ?? Promise.resolve();
 }
 
+/** Test helper: drop a tracked logout wait left by an aborted clear. */
+export function resetLogoutWaitForTests(): void {
+  logoutWait = null;
+}
+
 /** Run logout network work; waiters (OTP) unblock after settle or timeout. */
 export function trackLogoutNetwork(work: () => Promise<void>): Promise<void> {
   const timed = Promise.race([
@@ -122,6 +129,30 @@ export function hasLogoutFlag(): boolean {
 export function clearLogoutFlag(): void {
   try {
     sessionStorage.removeItem(LOGOUT_FLAG);
+  } catch {
+    // ignore
+  }
+}
+
+export function setLoginPendingFlag(): void {
+  try {
+    sessionStorage.setItem(LOGIN_PENDING_FLAG, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function hasLoginPendingFlag(): boolean {
+  try {
+    return sessionStorage.getItem(LOGIN_PENDING_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearLoginPendingFlag(): void {
+  try {
+    sessionStorage.removeItem(LOGIN_PENDING_FLAG);
   } catch {
     // ignore
   }

@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { ApiError, selectPatient } from '../api/client';
+import {
+  ApiError,
+  awaitStaleCookieClear,
+  cancelLoginAttempt,
+  selectPatient,
+} from '../api/client';
 import type { PatientCandidate, TokenPair } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
@@ -22,12 +27,21 @@ export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack 
       const tok = await selectPatient(selectToken, id);
       onTokens(tok);
     } catch (e) {
-      if (isStaleSessionError(e)) return;
+      if (isStaleSessionError(e)) {
+        await awaitStaleCookieClear();
+        return;
+      }
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
+      await awaitStaleCookieClear();
     } finally {
       setBusy(false);
     }
+  }
+
+  function back() {
+    cancelLoginAttempt();
+    onBack();
   }
 
   return (
@@ -45,7 +59,7 @@ export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack 
           <strong>{c.label || 'Профиль'}</strong>
         </button>
       ))}
-      <button type="button" className="btn ghost" disabled={busy} onClick={onBack}>
+      <button type="button" className="btn ghost" disabled={busy} onClick={back}>
         Назад
       </button>
       {err ? <ErrorBox code={err.code} status={err.status} /> : null}

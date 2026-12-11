@@ -384,6 +384,139 @@ test('aborted single-profile select cookie is cleared when the next attempt fail
   expect(!refresh || refresh.value === '').toBeTruthy();
 });
 
+test('select Set-Cookie with unread body then phone change clears session after reload', async ({
+  page,
+}) => {
+  let releaseLogout!: () => void;
+  const logoutGate = new Promise<void>((r) => {
+    releaseLogout = r;
+  });
+  let logoutN = 0;
+  let refreshWouldRestore = false;
+
+  await page.route('**/api/auth/otp/request', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-body', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/verify', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          select_token: 'sel-body',
+          patient_candidates: [{ patient_id: 1, label: 'Профиль 1' }],
+        },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/select-patient', async (route) => {
+    // Set-Cookie applied; body is not usable JSON (parse failure after headers).
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=orphan-body; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: '{',
+    });
+  });
+  await page.route('**/api/auth/logout', async (route) => {
+    logoutN += 1;
+    await logoutGate;
+    await route.fulfill({
+      status: 204,
+      headers: {
+        'Set-Cookie':
+          'lk_refresh=; Path=/api/auth; HttpOnly; SameSite=Strict; Max-Age=0',
+      },
+    });
+  });
+  await page.route('**/api/auth/refresh', async (route) => {
+    const cookie = route.request().headers()['cookie'] || '';
+    // Only an uncleared orphan cookie may restore; bare refresh must stay unauthorized.
+    if (!refreshWouldRestore || !cookie.includes('lk_refresh=orphan-body')) {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: 'UNAUTHORIZED',
+          error_details: { code: 'UNAUTHORIZED', message: 'no' },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=restored-body; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: JSON.stringify({
+        success: true,
+        data: {
+          access: 'restored-body-access',
+          access_expires_in: 900,
+          session: 'restored-body-sid',
+        },
+      }),
+    });
+  });
+
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  await page.getByLabel('Код').fill('123456');
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await expect.poll(() => logoutN).toBeGreaterThan(0);
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          sessionStorage.getItem('lk_login_pending') === '1' &&
+          sessionStorage.getItem('lk_logout') === '1',
+      ),
+    )
+    .toBeTruthy();
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+  // Orphan cookie is present until Max-Age=0 is delivered.
+  await expect
+    .poll(async () => {
+      const c = (await page.context().cookies()).find((x) => x.name === 'lk_refresh');
+      return c?.value === 'orphan-body';
+    })
+    .toBeTruthy();
+
+  // Phone change with incomplete-login flag must keep/resume clear (no live select).
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-01');
+  releaseLogout();
+  await expect
+    .poll(async () => {
+      const c = (await page.context().cookies()).find((x) => x.name === 'lk_refresh');
+      return !c || c.value === '';
+    })
+    .toBeTruthy();
+
+  refreshWouldRestore = true;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+});
+
 test('late verify logout network failure keeps logout flag and stays logged out after reload', async ({
   page,
 }) => {

@@ -24,6 +24,7 @@ import {
   advanceSession,
   getGeneration,
   getServerSession,
+  hasLoginPendingFlag,
   hasLogoutFlag,
   holdCabinetLock,
   isCurrentGeneration,
@@ -109,7 +110,7 @@ export function App() {
     if (!isCurrentGeneration(bootGen)) return;
     setClinicPhone(cfg.clinic_phone || '');
 
-    if (hasLogoutFlag()) {
+    if (hasLogoutFlag() || hasLoginPendingFlag()) {
       await logoutAfterFlag();
       if (!isCurrentGeneration(bootGen)) return;
       setPhase({ kind: 'login' });

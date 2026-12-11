@@ -1,11 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { acceptLoginSession, discardStaleVerifyCookie, resetSharedRefresh } from './client';
-import { advanceSession, clearLogoutFlag, hasLogoutFlag, setServerSession } from '../session/sessionGate';
+import {
+  acceptLoginSession,
+  cancelLoginAttempt,
+  discardStaleVerifyCookie,
+  resetLoginAuthForTests,
+  resetSharedRefresh,
+  selectPatient,
+} from './client';
+import {
+  advanceSession,
+  clearLoginPendingFlag,
+  clearLogoutFlag,
+  hasLoginPendingFlag,
+  hasLogoutFlag,
+  resetLogoutWaitForTests,
+  setServerSession,
+} from '../session/sessionGate';
 import { clearAccessToken, getAccessToken } from '../session/tokenStore';
 
 describe('auth cookie race', () => {
   beforeEach(() => {
+    resetLoginAuthForTests();
+    resetLogoutWaitForTests();
     clearAccessToken();
+    clearLoginPendingFlag();
     clearLogoutFlag();
     setServerSession(null);
     resetSharedRefresh();
@@ -14,8 +32,11 @@ describe('auth cookie race', () => {
   });
 
   afterEach(() => {
+    resetLoginAuthForTests();
+    resetLogoutWaitForTests();
     vi.unstubAllGlobals();
     clearAccessToken();
+    clearLoginPendingFlag();
     clearLogoutFlag();
     setServerSession(null);
     resetSharedRefresh();
@@ -63,5 +84,100 @@ describe('auth cookie race', () => {
     discardStaleVerifyCookie();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getAccessToken()).toBe('fresh-access');
+  });
+
+  it('starts cookie clear when select body cannot be read after headers', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.includes('/api/auth/otp/select-patient')) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          text: async () => {
+            throw new TypeError('body read failed');
+          },
+        } as unknown as Response;
+      }
+      if (path.includes('/api/auth/logout')) {
+        return {
+          ok: true,
+          status: 204,
+          statusText: 'No Content',
+          headers: new Headers(),
+          text: async () => '',
+        } as unknown as Response;
+      }
+      throw new Error(`unexpected fetch ${path} ${init?.method ?? ''}`);
+    });
+
+    await expect(selectPatient('sel', 1)).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(getAccessToken()).toBeNull();
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/auth/logout'))).toBe(true);
+    });
+    // Confirmed clear may drop the flag; incomplete login must not leave tokens.
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('keeps logout flag when select body fails and cookie clear cannot confirm', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/api/auth/otp/select-patient')) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          text: async () => {
+            throw new TypeError('body read failed');
+          },
+        } as unknown as Response;
+      }
+      if (path.includes('/api/auth/logout')) {
+        throw new TypeError('logout failed');
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    await expect(selectPatient('sel', 1)).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+
+    // Phone-change path: no live select, but incomplete flag must resume clear.
+    cancelLoginAttempt();
+    await vi.waitFor(() => {
+      const logoutCalls = fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/auth/logout'));
+      expect(logoutCalls.length).toBeGreaterThan(1);
+    });
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+  });
+
+  it('clears incomplete-login flag only after acceptLoginSession', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers({ 'Content-Type': 'application/json' }),
+      text: async () =>
+        JSON.stringify({
+          success: true,
+          data: { access: 'a1', access_expires_in: 900, session: 's1' },
+        }),
+    } as unknown as Response);
+
+    const tok = await selectPatient('sel', 1);
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+    expect(getAccessToken()).toBeNull();
+    acceptLoginSession(tok);
+    expect(hasLoginPendingFlag()).toBe(false);
+    expect(hasLogoutFlag()).toBe(false);
+    expect(getAccessToken()).toBe('a1');
   });
 });
