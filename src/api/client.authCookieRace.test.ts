@@ -12,6 +12,7 @@ import {
   advanceSession,
   clearLoginPendingFlag,
   clearLogoutFlag,
+  getLoginPendingAttemptId,
   hasLoginPendingFlag,
   hasLogoutFlag,
   resetLogoutWaitForTests,
@@ -285,7 +286,7 @@ describe('auth cookie race', () => {
   });
 
   it('rejects incomplete acceptLoginSession without clearing pending flags', () => {
-    setLoginPendingFlag();
+    setLoginPendingFlag('attempt-1');
     setLogoutFlag();
     expect(() =>
       acceptLoginSession({ access: 'only-access' } as { access: string; access_expires_in: number }),
@@ -302,5 +303,16 @@ describe('auth cookie race', () => {
     ).toThrow();
     expect(hasLoginPendingFlag()).toBe(true);
     expect(hasLogoutFlag()).toBe(true);
+  });
+
+  it('keeps shared login-pending in localStorage across clearLoginPendingFlag for another attempt', () => {
+    setLoginPendingFlag('1');
+    expect(getLoginPendingAttemptId()).toBe('1');
+    expect(localStorage.getItem('lk_login_pending')).toBe('1');
+    clearLoginPendingFlag('0');
+    expect(hasLoginPendingFlag()).toBe(true);
+    clearLoginPendingFlag('1');
+    expect(hasLoginPendingFlag()).toBe(false);
+    expect(localStorage.getItem('lk_login_pending')).toBeNull();
   });
 });

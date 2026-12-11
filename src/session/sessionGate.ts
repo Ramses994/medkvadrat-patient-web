@@ -134,25 +134,62 @@ export function clearLogoutFlag(): void {
   }
 }
 
-export function setLoginPendingFlag(): void {
+/**
+ * Cross-tab incomplete-login mark (localStorage): value is the attempt id / epoch.
+ * Shared across tabs of the same origin so an orphan Set-Cookie cannot restore via refresh.
+ */
+export function setLoginPendingFlag(attemptId: string): void {
   try {
-    sessionStorage.setItem(LOGIN_PENDING_FLAG, '1');
+    // Drop legacy per-tab mark if present.
+    sessionStorage.removeItem(LOGIN_PENDING_FLAG);
+  } catch {
+    // ignore
+  }
+  try {
+    localStorage.setItem(LOGIN_PENDING_FLAG, attemptId);
   } catch {
     // ignore
   }
 }
 
-export function hasLoginPendingFlag(): boolean {
+export function getLoginPendingAttemptId(): string | null {
   try {
-    return sessionStorage.getItem(LOGIN_PENDING_FLAG) === '1';
+    const v = localStorage.getItem(LOGIN_PENDING_FLAG);
+    if (v != null && v !== '') return v;
   } catch {
-    return false;
+    // ignore
   }
+  try {
+    // Migrate legacy sessionStorage mark once.
+    if (sessionStorage.getItem(LOGIN_PENDING_FLAG) === '1') {
+      const id = 'legacy';
+      localStorage.setItem(LOGIN_PENDING_FLAG, id);
+      sessionStorage.removeItem(LOGIN_PENDING_FLAG);
+      return id;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
-export function clearLoginPendingFlag(): void {
+export function hasLoginPendingFlag(): boolean {
+  return getLoginPendingAttemptId() != null;
+}
+
+/** Clear shared pending; if attemptId is set, only clear when it still matches. */
+export function clearLoginPendingFlag(attemptId?: string): void {
   try {
     sessionStorage.removeItem(LOGIN_PENDING_FLAG);
+  } catch {
+    // ignore
+  }
+  try {
+    if (attemptId != null) {
+      const cur = localStorage.getItem(LOGIN_PENDING_FLAG);
+      if (cur != null && cur !== '' && cur !== attemptId) return;
+    }
+    localStorage.removeItem(LOGIN_PENDING_FLAG);
   } catch {
     // ignore
   }

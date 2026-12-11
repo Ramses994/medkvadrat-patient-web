@@ -19,6 +19,7 @@ import {
   combineSignals,
   getAbortSignal,
   getGeneration,
+  getLoginPendingAttemptId,
   getServerSession,
   hasLoginPendingFlag,
   hasLogoutFlag,
@@ -132,12 +133,12 @@ export function isCompleteLoginSession(data: unknown): data is TokenPair {
 }
 
 /**
- * Bind incomplete-login flags to a new attempt epoch so an in-flight stale-cookie
- * clear from a prior attempt cannot drop this attempt's pending marks.
+ * Bind incomplete-login flags to a new attempt epoch (shared via localStorage) so an
+ * in-flight stale-cookie clear from a prior attempt cannot drop this attempt's pending.
  */
 function markLoginPendingAttempt(): number {
   authCookieEpoch += 1;
-  setLoginPendingFlag();
+  setLoginPendingFlag(String(authCookieEpoch));
   setLogoutFlag();
   return authCookieEpoch;
 }
@@ -168,6 +169,7 @@ export function acceptLoginSession(data: TokenPair): void {
 export function discardStaleVerifyCookie(): void {
   if (getAccessToken() || getServerSession()) return;
   const epoch = authCookieEpoch;
+  const pendingAttempt = getLoginPendingAttemptId();
   setLogoutFlag();
   const ac = new AbortController();
   discardCookieAbort?.abort();
@@ -176,7 +178,8 @@ export function discardStaleVerifyCookie(): void {
     try {
       await logoutSession(null, ac.signal);
       if (epoch !== authCookieEpoch) return;
-      clearLoginPendingFlag();
+      // Do not drop a newer tab/attempt's shared pending mark.
+      clearLoginPendingFlag(pendingAttempt ?? undefined);
       clearLogoutFlag();
     } catch {
       // Keep flags on network/5xx/abort — only confirmed 2xx clears incomplete login.
@@ -703,6 +706,7 @@ export function fetchStudyPdf(studyId: number, opts: { signal?: AbortSignal } = 
 }
 
 export async function quietBootstrap(): Promise<boolean> {
+  // Shared incomplete-login mark (localStorage) must block cookie refresh before any /refresh.
   if (hasLogoutFlag() || hasLoginPendingFlag()) return false;
   try {
     await refreshSession();
