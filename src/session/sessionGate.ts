@@ -134,11 +134,21 @@ export function clearLogoutFlag(): void {
   }
 }
 
+/** Cross-tab unique attempt id (not a per-tab counter starting at 0). */
+export function newLoginAttemptId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 /**
- * Cross-tab incomplete-login mark (localStorage): value is the attempt id / epoch.
+ * Cross-tab incomplete-login mark (localStorage): value is the attempt id.
  * Shared across tabs of the same origin so an orphan Set-Cookie cannot restore via refresh.
+ * Returns false when the write did not stick (quota / disabled storage).
  */
-export function setLoginPendingFlag(attemptId: string): void {
+export function setLoginPendingFlag(attemptId: string): boolean {
+  if (!attemptId) return false;
   try {
     // Drop legacy per-tab mark if present.
     sessionStorage.removeItem(LOGIN_PENDING_FLAG);
@@ -147,8 +157,9 @@ export function setLoginPendingFlag(attemptId: string): void {
   }
   try {
     localStorage.setItem(LOGIN_PENDING_FLAG, attemptId);
+    return localStorage.getItem(LOGIN_PENDING_FLAG) === attemptId;
   } catch {
-    // ignore
+    return false;
   }
 }
 
@@ -163,9 +174,10 @@ export function getLoginPendingAttemptId(): string | null {
     // Migrate legacy sessionStorage mark once.
     if (sessionStorage.getItem(LOGIN_PENDING_FLAG) === '1') {
       const id = 'legacy';
-      localStorage.setItem(LOGIN_PENDING_FLAG, id);
-      sessionStorage.removeItem(LOGIN_PENDING_FLAG);
-      return id;
+      if (setLoginPendingFlag(id)) {
+        sessionStorage.removeItem(LOGIN_PENDING_FLAG);
+        return id;
+      }
     }
   } catch {
     // ignore
@@ -177,18 +189,34 @@ export function hasLoginPendingFlag(): boolean {
   return getLoginPendingAttemptId() != null;
 }
 
-/** Clear shared pending; if attemptId is set, only clear when it still matches. */
-export function clearLoginPendingFlag(attemptId?: string): void {
+/**
+ * Clear shared pending only when the stored id still matches attemptId.
+ * Never clears unconditionally — callers must pass the id captured before the network call.
+ */
+export function clearLoginPendingFlag(attemptId: string): void {
+  if (!attemptId) return;
   try {
     sessionStorage.removeItem(LOGIN_PENDING_FLAG);
   } catch {
     // ignore
   }
   try {
-    if (attemptId != null) {
-      const cur = localStorage.getItem(LOGIN_PENDING_FLAG);
-      if (cur != null && cur !== '' && cur !== attemptId) return;
-    }
+    const cur = localStorage.getItem(LOGIN_PENDING_FLAG);
+    if (cur !== attemptId) return;
+    localStorage.removeItem(LOGIN_PENDING_FLAG);
+  } catch {
+    // ignore
+  }
+}
+
+/** Test helper: drop shared pending regardless of attempt id. */
+export function resetLoginPendingForTests(): void {
+  try {
+    sessionStorage.removeItem(LOGIN_PENDING_FLAG);
+  } catch {
+    // ignore
+  }
+  try {
     localStorage.removeItem(LOGIN_PENDING_FLAG);
   } catch {
     // ignore

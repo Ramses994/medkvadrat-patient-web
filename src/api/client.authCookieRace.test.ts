@@ -15,6 +15,8 @@ import {
   getLoginPendingAttemptId,
   hasLoginPendingFlag,
   hasLogoutFlag,
+  LOGIN_PENDING_FLAG,
+  resetLoginPendingForTests,
   resetLogoutWaitForTests,
   setLoginPendingFlag,
   setLogoutFlag,
@@ -27,7 +29,7 @@ describe('auth cookie race', () => {
     resetLoginAuthForTests();
     resetLogoutWaitForTests();
     clearAccessToken();
-    clearLoginPendingFlag();
+    resetLoginPendingForTests();
     clearLogoutFlag();
     setServerSession(null);
     resetSharedRefresh();
@@ -40,7 +42,7 @@ describe('auth cookie race', () => {
     resetLogoutWaitForTests();
     vi.unstubAllGlobals();
     clearAccessToken();
-    clearLoginPendingFlag();
+    resetLoginPendingForTests();
     clearLogoutFlag();
     setServerSession(null);
     resetSharedRefresh();
@@ -308,11 +310,69 @@ describe('auth cookie race', () => {
   it('keeps shared login-pending in localStorage across clearLoginPendingFlag for another attempt', () => {
     setLoginPendingFlag('1');
     expect(getLoginPendingAttemptId()).toBe('1');
-    expect(localStorage.getItem('lk_login_pending')).toBe('1');
+    expect(localStorage.getItem(LOGIN_PENDING_FLAG)).toBe('1');
     clearLoginPendingFlag('0');
     expect(hasLoginPendingFlag()).toBe(true);
     clearLoginPendingFlag('1');
     expect(hasLoginPendingFlag()).toBe(false);
-    expect(localStorage.getItem('lk_login_pending')).toBeNull();
+    expect(localStorage.getItem(LOGIN_PENDING_FLAG)).toBeNull();
+  });
+
+  it('does not send selectPatient when login-pending storage write fails', async () => {
+    const fetchMock = vi.mocked(fetch);
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (this === localStorage && key === LOGIN_PENDING_FLAG) {
+        throw new DOMException('QuotaExceededError');
+      }
+      return originalSetItem.call(this, key, value);
+    });
+
+    await expect(selectPatient('sel', 1)).rejects.toMatchObject({ code: 'INTERNAL' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(hasLoginPendingFlag()).toBe(false);
+  });
+
+  it('old logout that started without a pending mark does not clear a newer mark', async () => {
+    const fetchMock = vi.mocked(fetch);
+    let releaseLogout!: () => void;
+    const logoutGate = new Promise<void>((r) => {
+      releaseLogout = r;
+    });
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/api/auth/logout')) {
+        await logoutGate;
+        return {
+          ok: true,
+          status: 204,
+          statusText: 'No Content',
+          headers: new Headers(),
+          text: async () => '',
+        } as unknown as Response;
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    // Clear starts while no shared pending exists yet.
+    expect(hasLoginPendingFlag()).toBe(false);
+    discardStaleVerifyCookie();
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/auth/logout'))).toBe(true);
+    });
+
+    expect(setLoginPendingFlag('newer-attempt')).toBe(true);
+    releaseLogout();
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/api/auth/logout')).length).toBe(1);
+    });
+    // Finishing the old clear must not wipe the mark that appeared later.
+    expect(getLoginPendingAttemptId()).toBe('newer-attempt');
+    expect(hasLoginPendingFlag()).toBe(true);
   });
 });
