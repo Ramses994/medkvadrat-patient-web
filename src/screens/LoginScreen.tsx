@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, discardStaleVerifyCookie, requestOtp, verifyOtp } from '../api/client';
+import {
+  ApiError,
+  awaitStaleCookieClear,
+  cancelLoginAttempt,
+  discardStaleVerifyCookie,
+  requestOtp,
+  selectPatient,
+  verifyOtp,
+} from '../api/client';
 import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
@@ -47,6 +55,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       return;
     }
     const gen = sendGate.current.begin();
+    cancelLoginAttempt();
     verifyGate.current.invalidate();
     setBusy(true);
     setErr(null);
@@ -88,13 +97,24 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     try {
       const res: OtpVerifyResult = await verifyOtp(requestId, code);
       if (!verifyGate.current.isCurrent(gen)) {
-        // Late success may have set HttpOnly cookie; never revoke a newer open session.
+        // Legacy one-shot verify may have set a cookie; two-phase web verify does not.
         if (res.access) discardStaleVerifyCookie();
+        await awaitStaleCookieClear();
         return;
       }
       if (res.patient_candidates && res.patient_candidates.length > 0) {
         if (!res.select_token) {
           setErr({ code: 'INTERNAL', status: 500 });
+          return;
+        }
+        if (res.patient_candidates.length === 1) {
+          const tok = await selectPatient(res.select_token, res.patient_candidates[0].patient_id);
+          if (!verifyGate.current.isCurrent(gen)) {
+            discardStaleVerifyCookie();
+            await awaitStaleCookieClear();
+            return;
+          }
+          onTokens(tok);
           return;
         }
         onCandidates(res.select_token, res.patient_candidates);
@@ -106,11 +126,16 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       }
       setErr({ code: 'INTERNAL', status: 500 });
     } catch (e) {
-      // Late error must not clear an already-open newer session or trigger logout.
-      if (!verifyGate.current.isCurrent(gen)) return;
-      if (isStaleSessionError(e)) return;
+      if (!verifyGate.current.isCurrent(gen) || isStaleSessionError(e)) {
+        // Aborted after Set-Cookie may have landed; ensure clear finishes before UI moves on.
+        discardStaleVerifyCookie();
+        await awaitStaleCookieClear();
+        return;
+      }
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
+      // Failed attempt after aborting a prior cookie-setting select: keep clear durable.
+      await awaitStaleCookieClear();
     } finally {
       if (verifyGate.current.isCurrent(gen)) setBusy(false);
     }
@@ -135,6 +160,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
             setPhone(next);
             if (next !== phone) {
               sendGate.current.invalidate();
+              cancelLoginAttempt();
               verifyGate.current.invalidate();
               setBusy(false);
               resetOtpUi();
@@ -155,6 +181,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
             onClick={() => {
               if (channel === 'max') return;
               sendGate.current.invalidate();
+              cancelLoginAttempt();
               verifyGate.current.invalidate();
               setBusy(false);
               setChannel('max');
@@ -171,6 +198,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
             onClick={() => {
               if (channel === 'email') return;
               sendGate.current.invalidate();
+              cancelLoginAttempt();
               verifyGate.current.invalidate();
               setBusy(false);
               setChannel('email');

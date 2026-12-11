@@ -240,14 +240,22 @@ test('code screen: unknown delivery keeps code field closed', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
 });
 
-test('late single-profile verify after second attempt clears cookie and stays logged out', async ({ page }) => {
-  let releaseFirstVerify!: () => void;
-  const firstVerifyGate = new Promise<void>((r) => {
-    releaseFirstVerify = r;
+test('aborted single-profile select cookie is cleared when the next attempt fails after reload', async ({
+  page,
+}) => {
+  let releaseSelect!: () => void;
+  const selectGate = new Promise<void>((r) => {
+    releaseSelect = r;
+  });
+  let releaseLogout!: () => void;
+  const logoutGate = new Promise<void>((r) => {
+    releaseLogout = r;
   });
   let requestN = 0;
   let verifyN = 0;
-  let logoutHits = 0;
+  let selectN = 0;
+  let logoutN = 0;
+
   await page.route('**/api/auth/otp/request', async (route) => {
     requestN += 1;
     await route.fulfill({
@@ -256,7 +264,7 @@ test('late single-profile verify after second attempt clears cookie and stays lo
       body: JSON.stringify({
         success: true,
         data: {
-          request_id: requestN === 1 ? 'req-late-1' : 'req-late-2',
+          request_id: requestN === 1 ? 'req-1' : 'req-2',
           ttl: 300,
           message: 'x',
           delivery: 'email',
@@ -267,42 +275,56 @@ test('late single-profile verify after second attempt clears cookie and stays lo
   await page.route('**/api/auth/otp/verify', async (route) => {
     verifyN += 1;
     if (verifyN === 1) {
-      await firstVerifyGate;
-      // Real web verify sets HttpOnly cookie (no refresh in JSON).
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        headers: {
-          'Set-Cookie': 'lk_refresh=late-refresh; Path=/api/auth; HttpOnly; SameSite=Strict',
-        },
         body: JSON.stringify({
           success: true,
           data: {
-            access: 'late-access',
-            access_expires_in: 900,
-            session: 'late-sid',
+            select_token: 'sel-1',
+            patient_candidates: [{ patient_id: 1, label: 'Профиль 1' }],
           },
         }),
       });
       return;
     }
     await route.fulfill({
-      status: 200,
+      status: 401,
       contentType: 'application/json',
       body: JSON.stringify({
-        success: true,
-        data: {
-          select_token: 'sel-2',
-          patient_candidates: [
-            { patient_id: 1, label: 'Профиль 1' },
-            { patient_id: 2, label: 'Профиль 2' },
-          ],
-        },
+        success: false,
+        error: 'OTP_INVALID',
+        error_details: { code: 'OTP_INVALID', message: 'no' },
       }),
     });
   });
+  await page.route('**/api/auth/otp/select-patient', async (route) => {
+    selectN += 1;
+    await selectGate;
+    try {
+      // Simulates Set-Cookie already applied while the aborted body was still in flight.
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: {
+          'Set-Cookie': 'lk_refresh=orphan-select; Path=/api/auth; HttpOnly; SameSite=Strict',
+        },
+        body: JSON.stringify({
+          success: true,
+          data: {
+            access: 'orphan-access',
+            access_expires_in: 900,
+            session: 'orphan-sid',
+          },
+        }),
+      });
+    } catch {
+      // Request may already be client-aborted.
+    }
+  });
   await page.route('**/api/auth/logout', async (route) => {
-    logoutHits += 1;
+    logoutN += 1;
+    await logoutGate;
     await route.fulfill({
       status: 204,
       headers: {
@@ -321,6 +343,7 @@ test('late single-profile verify after second attempt clears cookie and stays lo
       }),
     });
   });
+
   await page.goto('/');
   await page.getByLabel('Телефон').fill('');
   await page.getByLabel('Телефон').fill('+7 900 000-00-00');
@@ -329,22 +352,36 @@ test('late single-profile verify after second attempt clears cookie and stays lo
   await expect(page.getByLabel('Код')).toBeVisible();
   await page.getByLabel('Код').fill('123456');
   await page.getByRole('button', { name: 'Войти' }).click();
-  // Second attempt: channel change + new request invalidates the in-flight verify generation.
+  await expect.poll(() => selectN).toBe(1);
+
+  // Abort in-flight select (Set-Cookie may already be in flight) and start discard-logout.
   await page.getByRole('radio', { name: 'MAX' }).click();
+  await expect.poll(() => logoutN).toBeGreaterThan(0);
+  // Allow the aborted select response to land its Set-Cookie if the browser still applies it.
+  releaseSelect();
+  // Deliver a real Max-Age=0 clear (not route.abort) so an orphan cookie cannot survive reload.
+  releaseLogout();
+  await expect
+    .poll(async () => {
+      const c = (await page.context().cookies()).find((x) => x.name === 'lk_refresh');
+      return !c || c.value === '';
+    })
+    .toBeTruthy();
+
   await page.getByRole('radio', { name: 'E-mail' }).click();
+  await expect(page.getByRole('button', { name: 'Получить код' })).toBeEnabled({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Получить код' }).click();
-  await expect(page.getByLabel('Код')).toBeVisible();
-  releaseFirstVerify();
+  await expect(page.getByLabel('Код')).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Код').fill('999999');
+  await page.getByRole('button', { name: 'Войти' }).click();
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
-  await expect.poll(() => logoutHits).toBeGreaterThan(0);
-  await expect.poll(() => requestN).toBe(2);
-  const cookies = await page.context().cookies();
-  const refresh = cookies.find((c) => c.name === 'lk_refresh');
-  expect(!refresh || refresh.value === '').toBeTruthy();
+
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+  const refresh = (await page.context().cookies()).find((c) => c.name === 'lk_refresh');
+  expect(!refresh || refresh.value === '').toBeTruthy();
 });
 
 test('late verify logout network failure keeps logout flag and stays logged out after reload', async ({

@@ -66,6 +66,8 @@ let loginAuthAbort: AbortController | null = null;
 let discardCookieAbort: AbortController | null = null;
 /** Bumped when a login cookie/session is accepted; discard logout is tied to the prior epoch. */
 let authCookieEpoch = 0;
+/** Serializes cookie-setting select-patient completions. */
+let loginCompletionTail: Promise<void> = Promise.resolve();
 
 /** Cancel in-flight verify/select so a superseded attempt cannot set lk_refresh. */
 export function abortInflightLoginAuth(): void {
@@ -73,11 +75,35 @@ export function abortInflightLoginAuth(): void {
   loginAuthAbort = null;
 }
 
+/**
+ * Abort any in-flight verify/select and clear a cookie that may already have been
+ * applied from Set-Cookie while the aborted response body was still being read.
+ */
+export function cancelLoginAttempt(): void {
+  const inflight = loginAuthAbort;
+  if (!inflight) return;
+  const wasLive = !inflight.signal.aborted;
+  inflight.abort();
+  loginAuthAbort = null;
+  if (wasLive) discardStaleVerifyCookie();
+}
+
 function takeLoginAuthSignal(): AbortSignal {
-  abortInflightLoginAuth();
+  cancelLoginAttempt();
   const ac = new AbortController();
   loginAuthAbort = ac;
   return ac.signal;
+}
+
+function releaseLoginAuthSignal(signal: AbortSignal): void {
+  if (loginAuthAbort && loginAuthAbort.signal === signal) {
+    loginAuthAbort = null;
+  }
+}
+
+/** Await tracked stale-cookie logout (OTP completion waits on the same gate). */
+export function awaitStaleCookieClear(): Promise<void> {
+  return waitForLogoutSettled();
 }
 
 /**
@@ -352,22 +378,44 @@ export function requestOtp(phone: string, channel: OtpChannel = 'email'): Promis
   return request('/api/auth/otp/request', { body: { phone, channel }, afterLogout: true });
 }
 
-export function verifyOtp(requestId: string, code: string): Promise<OtpVerifyResult> {
+export async function verifyOtp(requestId: string, code: string): Promise<OtpVerifyResult> {
   const signal = takeLoginAuthSignal();
-  return request('/api/auth/otp/verify', {
-    body: { request_id: requestId, code },
-    afterLogout: true,
-    signal,
-  });
+  try {
+    return await request('/api/auth/otp/verify', {
+      body: { request_id: requestId, code },
+      afterLogout: true,
+      signal,
+    });
+  } finally {
+    releaseLoginAuthSignal(signal);
+  }
 }
 
-export function selectPatient(selectToken: string, patientId: number): Promise<TokenPair> {
+/**
+ * Cookie-setting login completion. Serialized so a superseded select cannot race a newer one;
+ * shares the login AbortController so a newer attempt aborts an in-flight select.
+ */
+export async function selectPatient(selectToken: string, patientId: number): Promise<TokenPair> {
   const signal = takeLoginAuthSignal();
-  return request('/api/auth/otp/select-patient', {
-    body: { select_token: selectToken, patient_id: patientId },
-    afterLogout: true,
-    signal,
+  const run = loginCompletionTail.then(async () => {
+    if (signal.aborted) throw new StaleSessionError();
+    await waitForLogoutSettled();
+    if (signal.aborted) throw new StaleSessionError();
+    return request<TokenPair>('/api/auth/otp/select-patient', {
+      body: { select_token: selectToken, patient_id: patientId },
+      afterLogout: true,
+      signal,
+    });
   });
+  loginCompletionTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  try {
+    return await run;
+  } finally {
+    releaseLoginAuthSignal(signal);
+  }
 }
 
 export function applyTokens(data: TokenPair): void {

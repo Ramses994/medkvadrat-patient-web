@@ -41,19 +41,24 @@ async function stubRefreshDelay(page: Page, ms: number) {
 }
 
 async function setVerifyExpiresIn(page: Page, sec: number) {
-  await page.route('**/api/auth/otp/verify', async (route) => {
+  // Web login issues access on select-patient (verify only returns select_token).
+  const patchAccessTtl = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
     const res = await route.fetch();
     const json = await res.json();
     if (json?.data?.access) {
       json.data.access_expires_in = sec;
     }
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const setCookie = res.headers()['set-cookie'];
+    if (setCookie) headers['Set-Cookie'] = setCookie;
     await route.fulfill({
       status: res.status(),
-      contentType: 'application/json',
-      headers: { 'Set-Cookie': res.headers()['set-cookie'] || '' },
+      headers,
       body: JSON.stringify(json),
     });
-  });
+  };
+  await page.route('**/api/auth/otp/verify', patchAccessTtl);
+  await page.route('**/api/auth/otp/select-patient', patchAccessTtl);
 }
 
 test('Ш6-1: cabinet in tab1, tab2 shows waiting with no API', async ({ browser }) => {

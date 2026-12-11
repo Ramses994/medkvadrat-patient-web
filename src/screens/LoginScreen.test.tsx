@@ -7,7 +7,10 @@ import { LoginScreen } from './LoginScreen';
 
 const requestOtp = vi.fn();
 const verifyOtp = vi.fn();
+const selectPatient = vi.fn();
 const discardStaleVerifyCookie = vi.fn();
+const cancelLoginAttempt = vi.fn();
+const awaitStaleCookieClear = vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined);
 
 vi.mock('../api/client', () => {
   class ApiError extends Error {
@@ -23,7 +26,10 @@ vi.mock('../api/client', () => {
     ApiError,
     requestOtp: (...args: unknown[]) => requestOtp(...args),
     verifyOtp: (...args: unknown[]) => verifyOtp(...args),
+    selectPatient: (...args: unknown[]) => selectPatient(...args),
     discardStaleVerifyCookie: (...args: unknown[]) => discardStaleVerifyCookie(...args),
+    cancelLoginAttempt: (...args: unknown[]) => cancelLoginAttempt(...args),
+    awaitStaleCookieClear: (...args: unknown[]) => awaitStaleCookieClear(...args),
   };
 });
 
@@ -98,7 +104,11 @@ describe('LoginScreen stale OTP responses', () => {
   beforeEach(() => {
     requestOtp.mockReset();
     verifyOtp.mockReset();
+    selectPatient.mockReset();
     discardStaleVerifyCookie.mockClear();
+    cancelLoginAttempt.mockClear();
+    awaitStaleCookieClear.mockClear();
+    awaitStaleCookieClear.mockResolvedValue(undefined);
     onTokens.mockReset();
     onCandidates.mockReset();
     clearAccessToken();
@@ -236,7 +246,6 @@ describe('LoginScreen stale OTP responses', () => {
     await flush();
 
     expect(onTokens).not.toHaveBeenCalled();
-    expect(discardStaleVerifyCookie).not.toHaveBeenCalled();
     expect(getAccessToken()).toBe('newer-access');
   });
 });
