@@ -11,14 +11,14 @@ export type OtpRequestResult = {
   request_id: string;
   ttl: number;
   message: string;
-  /** `pilot` | `email` | `max`. */
+  /** `pilot` | `email` | `max` | `none`. */
   delivery?: string;
 };
 
+/** Safe profile label from OTP verify — no PII / masked email. */
 export type PatientCandidate = {
   patient_id: number;
-  full_name: string;
-  masked_email: string;
+  label: string;
 };
 
 export type TokenPair = {
@@ -30,6 +30,7 @@ export type TokenPair = {
 };
 
 export type OtpVerifyResult = TokenPair & {
+  select_token?: string;
   patient_candidates?: PatientCandidate[];
 };
 

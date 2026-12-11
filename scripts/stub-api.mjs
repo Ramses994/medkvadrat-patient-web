@@ -200,31 +200,52 @@ const server = http.createServer(async (req, res) => {
       if (code !== '123456' && code !== 'PilotCode2026Demo' && code !== 'CodeB') {
         return fail(res, 401, 'OTP_INVALID', 'Неверный код');
       }
-      if (row.kind === 'multi') {
-        return ok(res, {
-          patient_candidates: [
-            { patient_id: PROFILE_A.patient_id, full_name: PROFILE_A.full_name, masked_email: 'i***@example.test' },
-            { patient_id: PROFILE_B.patient_id, full_name: PROFILE_B.full_name, masked_email: 'm***@example.test' },
-          ],
-        });
-      }
       const web = isWeb(req);
-      const prev = web ? cookieRefresh(req) : '';
-      if (prev && refreshByToken.has(prev)) {
-        revokeSid(refreshByToken.get(prev).sid);
-      }
       let patient = row.kind === 'B' ? 'B' : 'A';
       if (code === 'CodeB') patient = 'B';
-      return ok(res, issueTokens(res, web, patient));
+      // Web always uses one-time select_token (including single profile). Mobile single-shot keeps tokens.
+      if (web || row.kind === 'multi') {
+        const selectToken = `sel-${body.request_id}`;
+        otp.set(selectToken, {
+          phone: row.phone,
+          kind: 'select',
+          requestId: body.request_id,
+          patient,
+        });
+        const candidates =
+          row.kind === 'multi'
+            ? [
+                { patient_id: PROFILE_A.patient_id, label: 'Профиль 1' },
+                { patient_id: PROFILE_B.patient_id, label: 'Профиль 2' },
+              ]
+            : [
+                {
+                  patient_id: patient === 'B' ? PROFILE_B.patient_id : PROFILE_A.patient_id,
+                  label: 'Профиль 1',
+                },
+              ];
+        return ok(res, { select_token: selectToken, patient_candidates: candidates });
+      }
+      return ok(res, issueTokens(res, false, patient));
     }
 
     if (method === 'POST' && path === '/api/auth/otp/select-patient') {
       const body = await readBody(req);
-      if (!otp.has(String(body.request_id || ''))) return fail(res, 401, 'OTP_INVALID', 'Неверный код');
+      const selectToken = String(body.select_token || '');
+      const proof = otp.get(selectToken);
+      if (!proof || proof.kind !== 'select') return fail(res, 401, 'OTP_INVALID', 'Неверный код');
+      otp.delete(selectToken);
       const web = isWeb(req);
       const prev = web ? cookieRefresh(req) : '';
       if (prev && refreshByToken.has(prev)) revokeSid(refreshByToken.get(prev).sid);
-      const patient = Number(body.patient_id) === PROFILE_B.patient_id ? 'B' : 'A';
+      const patient =
+        Number(body.patient_id) === PROFILE_B.patient_id
+          ? 'B'
+          : Number(body.patient_id) === PROFILE_A.patient_id
+            ? 'A'
+            : proof.patient === 'B'
+              ? 'B'
+              : 'A';
       return ok(res, issueTokens(res, web, patient));
     }
 
