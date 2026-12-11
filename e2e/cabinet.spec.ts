@@ -517,6 +517,303 @@ test('select Set-Cookie with unread body then phone change clears session after 
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
 });
 
+test('logout HTTP 503 after incomplete select keeps flags and blocks restore on reload', async ({
+  page,
+}) => {
+  let refreshWouldRestore = false;
+
+  await page.route('**/api/auth/otp/request', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-503', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/verify', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          select_token: 'sel-503',
+          patient_candidates: [{ patient_id: 1, label: 'Профиль 1' }],
+        },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/select-patient', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=orphan-503; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: '{',
+    });
+  });
+  await page.route('**/api/auth/logout', async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: false,
+        error_details: { code: 'INTERNAL', message: 'unavailable' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/refresh', async (route) => {
+    const cookie = route.request().headers()['cookie'] || '';
+    if (!refreshWouldRestore || !cookie.includes('lk_refresh=orphan-503')) {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: false,
+          error: 'UNAUTHORIZED',
+          error_details: { code: 'UNAUTHORIZED', message: 'no' },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=restored-503; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: JSON.stringify({
+        success: true,
+        data: {
+          access: 'restored-503-access',
+          access_expires_in: 900,
+          session: 'restored-503-sid',
+        },
+      }),
+    });
+  });
+
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  await page.getByLabel('Код').fill('123456');
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          sessionStorage.getItem('lk_login_pending') === '1' &&
+          sessionStorage.getItem('lk_logout') === '1',
+      ),
+    )
+    .toBeTruthy();
+  await expect
+    .poll(async () => {
+      const c = (await page.context().cookies()).find((x) => x.name === 'lk_refresh');
+      return c?.value === 'orphan-503';
+    })
+    .toBeTruthy();
+
+  refreshWouldRestore = true;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          sessionStorage.getItem('lk_login_pending') === '1' ||
+          sessionStorage.getItem('lk_logout') === '1',
+      ),
+    )
+    .toBeTruthy();
+});
+
+test('old cookie clear during new selectPatient keeps new pending flag', async ({ page }) => {
+  let releaseLogout!: () => void;
+  const logoutGate = new Promise<void>((r) => {
+    releaseLogout = r;
+  });
+  let logoutN = 0;
+  let selectN = 0;
+
+  await page.route('**/api/auth/otp/request', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-epoch', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/verify', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          select_token: 'sel-epoch',
+          patient_candidates: [{ patient_id: 1, label: 'Профиль 1' }],
+        },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/select-patient', async (route) => {
+    selectN += 1;
+    if (selectN === 1) {
+      // First select: cookie lands, body unusable → discard starts and waits on logout gate.
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: {
+          'Set-Cookie': 'lk_refresh=orphan-epoch; Path=/api/auth; HttpOnly; SameSite=Strict',
+        },
+        body: '{',
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=fresh-epoch; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: JSON.stringify({
+        success: true,
+        data: {
+          access: 'access-epoch',
+          access_expires_in: 900,
+          session: 'sid-epoch',
+        },
+      }),
+    });
+  });
+  await page.route('**/api/auth/logout', async (route) => {
+    logoutN += 1;
+    await logoutGate;
+    await route.fulfill({
+      status: 204,
+      headers: {
+        'Set-Cookie': 'lk_refresh=; Path=/api/auth; HttpOnly; SameSite=Strict; Max-Age=0',
+      },
+    });
+  });
+
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  await page.getByLabel('Код').fill('123456');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await expect.poll(() => logoutN).toBeGreaterThan(0);
+  await expect
+    .poll(async () => page.evaluate(() => sessionStorage.getItem('lk_login_pending')))
+    .toBe('1');
+
+  // Second attempt while old clear is still gated (select waits on logout settle).
+  await page.getByRole('radio', { name: 'MAX' }).click();
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await expect(page.getByRole('button', { name: 'Получить код' })).toBeEnabled({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Код').fill('123456');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  // New select has marked pending for a new epoch but is still waiting on the gated clear.
+  await expect
+    .poll(async () => page.evaluate(() => sessionStorage.getItem('lk_login_pending')))
+    .toBe('1');
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+
+  // Old clear completes for the prior epoch — must not drop the new pending mark.
+  releaseLogout();
+  await expect.poll(() => selectN).toBeGreaterThan(1);
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible({ timeout: 15_000 });
+  await expect
+    .poll(async () => page.evaluate(() => sessionStorage.getItem('lk_login_pending')))
+    .toBeNull();
+});
+
+test('incomplete select JSON is not accepted and keeps incomplete-login flags', async ({ page }) => {
+  await page.route('**/api/auth/otp/request', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { request_id: 'req-incomplete', ttl: 300, message: 'x', delivery: 'email' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/verify', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          select_token: 'sel-incomplete',
+          patient_candidates: [{ patient_id: 1, label: 'Профиль 1' }],
+        },
+      }),
+    });
+  });
+  await page.route('**/api/auth/otp/select-patient', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'Set-Cookie': 'lk_refresh=incomplete-cookie; Path=/api/auth; HttpOnly; SameSite=Strict',
+      },
+      body: JSON.stringify({
+        success: true,
+        // Missing access_expires_in and session — must not enter cabinet.
+        data: { access: 'incomplete-access' },
+      }),
+    });
+  });
+  await page.route('**/api/auth/logout', async (route) => {
+    await route.fulfill({
+      status: 204,
+      headers: {
+        'Set-Cookie': 'lk_refresh=; Path=/api/auth; HttpOnly; SameSite=Strict; Max-Age=0',
+      },
+    });
+  });
+
+  await page.goto('/');
+  await page.getByLabel('Телефон').fill('');
+  await page.getByLabel('Телефон').fill('+7 900 000-00-00');
+  await page.getByRole('radio', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Получить код' }).click();
+  await expect(page.getByLabel('Код')).toBeVisible();
+  await page.getByLabel('Код').fill('123456');
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои записи' })).toHaveCount(0);
+  // Accept rejected incomplete JSON without clearing incomplete-login flags.
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          sessionStorage.getItem('lk_login_pending') === '1' &&
+          sessionStorage.getItem('lk_logout') === '1',
+      ),
+    )
+    .toBeTruthy();
+});
+
 test('late verify logout network failure keeps logout flag and stays logged out after reload', async ({
   page,
 }) => {

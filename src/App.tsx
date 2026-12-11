@@ -78,10 +78,16 @@ export function App() {
   const enterCabinet = useCallback((tokens: TokenPair) => {
     advanceSession();
     resetSharedRefresh();
-    acceptLoginSession(tokens);
+    try {
+      acceptLoginSession(tokens);
+    } catch {
+      // Incomplete payload: do not clear pending/logout flags (reload must not restore).
+      showLogin();
+      return;
+    }
     cabinetTab.current = 'appointments';
     setPhase({ kind: 'cabinet', tab: 'appointments' });
-  }, []);
+  }, [showLogin]);
 
   const releaseLock = useCallback(() => {
     lockRelease.current?.();

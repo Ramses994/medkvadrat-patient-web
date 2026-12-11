@@ -116,11 +116,41 @@ export function awaitStaleCookieClear(): Promise<void> {
   return waitForLogoutSettled();
 }
 
+/** Web login completion requires access + positive TTL + opaque session id. */
+export function isCompleteLoginSession(data: unknown): data is TokenPair {
+  if (!data || typeof data !== 'object') return false;
+  const d = data as TokenPair;
+  return (
+    typeof d.access === 'string' &&
+    d.access.length > 0 &&
+    typeof d.access_expires_in === 'number' &&
+    Number.isFinite(d.access_expires_in) &&
+    d.access_expires_in > 0 &&
+    typeof d.session === 'string' &&
+    d.session.length > 0
+  );
+}
+
 /**
- * Accept tokens from the current login attempt: bump cookie epoch (aborting any
- * in-flight stale-cookie logout) and apply access/session locally.
+ * Bind incomplete-login flags to a new attempt epoch so an in-flight stale-cookie
+ * clear from a prior attempt cannot drop this attempt's pending marks.
+ */
+function markLoginPendingAttempt(): number {
+  authCookieEpoch += 1;
+  setLoginPendingFlag();
+  setLogoutFlag();
+  return authCookieEpoch;
+}
+
+/**
+ * Accept tokens from the current login attempt: validate required fields first,
+ * then bump cookie epoch (aborting any in-flight stale-cookie logout) and apply.
+ * Incomplete payloads leave pending/logout flags untouched.
  */
 export function acceptLoginSession(data: TokenPair): void {
+  if (!isCompleteLoginSession(data)) {
+    throw new ApiError('INTERNAL', 500, false);
+  }
   authCookieEpoch += 1;
   discardCookieAbort?.abort();
   discardCookieAbort = null;
@@ -130,9 +160,10 @@ export function acceptLoginSession(data: TokenPair): void {
 }
 
 /**
- * Late verify may have set HttpOnly lk_refresh while the UI already moved on.
+ * Late verify/select may have set HttpOnly lk_refresh while the UI already moved on.
  * Clear that cookie only when no newer session is open; track logout so OTP waits,
  * and abort the clear if a newer login is accepted before the response arrives.
+ * Flags clear only after confirmed logout HTTP 2xx for this attempt's epoch.
  */
 export function discardStaleVerifyCookie(): void {
   if (getAccessToken() || getServerSession()) return;
@@ -147,12 +178,8 @@ export function discardStaleVerifyCookie(): void {
       if (epoch !== authCookieEpoch) return;
       clearLoginPendingFlag();
       clearLogoutFlag();
-    } catch (e) {
-      if (epoch !== authCookieEpoch) return;
-      if (e instanceof ApiError && e.code === 'NETWORK') return;
-      if (isStaleSessionError(e)) return;
-      clearLoginPendingFlag();
-      clearLogoutFlag();
+    } catch {
+      // Keep flags on network/5xx/abort — only confirmed 2xx clears incomplete login.
     } finally {
       if (discardCookieAbort === ac) discardCookieAbort = null;
     }
@@ -428,10 +455,13 @@ export async function verifyOtp(requestId: string, code: string): Promise<OtpVer
  * (cleared only by acceptLoginSession or a confirmed cookie-clear logout).
  */
 export async function selectPatient(selectToken: string, patientId: number): Promise<TokenPair> {
-  const signal = takeLoginAuthSignal();
-  // After cancel of any prior attempt: mark this completion incomplete until accept/clear.
-  setLoginPendingFlag();
-  setLogoutFlag();
+  // Abort prior verify/select (may start a clear for the old epoch).
+  cancelLoginAttempt();
+  // Bind pending flags to this attempt before waiting on any in-flight clear.
+  markLoginPendingAttempt();
+  const ac = new AbortController();
+  loginAuthAbort = ac;
+  const signal = ac.signal;
   const run = loginCompletionTail.then(async () => {
     if (signal.aborted) throw new StaleSessionError();
     await waitForLogoutSettled();
@@ -556,8 +586,8 @@ export function logoutSession(session?: string | null, extraSignal?: AbortSignal
 }
 
 /**
- * Run logout and clear lk_logout after any HTTP outcome.
- * Keep the flag on network failure or the 5s client abort (Э1).
+ * Run logout and clear incomplete-login / logout flags only after HTTP 2xx.
+ * Keep flags on network failure, client abort (Э1), and non-2xx (e.g. 502/503).
  */
 export async function logoutClearingFlag(session?: string | null): Promise<'ok' | 'keep'> {
   try {
@@ -565,13 +595,8 @@ export async function logoutClearingFlag(session?: string | null): Promise<'ok' 
     clearLoginPendingFlag();
     clearLogoutFlag();
     return 'ok';
-  } catch (e) {
-    if (e instanceof ApiError && e.code === 'NETWORK') return 'keep';
-    // logoutSession maps the 5s AbortController abort to StaleSessionError.
-    if (isStaleSessionError(e)) return 'keep';
-    clearLoginPendingFlag();
-    clearLogoutFlag();
-    return 'ok';
+  } catch {
+    return 'keep';
   }
 }
 

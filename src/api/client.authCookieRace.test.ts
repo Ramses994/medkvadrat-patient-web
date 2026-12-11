@@ -3,6 +3,7 @@ import {
   acceptLoginSession,
   cancelLoginAttempt,
   discardStaleVerifyCookie,
+  logoutClearingFlag,
   resetLoginAuthForTests,
   resetSharedRefresh,
   selectPatient,
@@ -14,6 +15,8 @@ import {
   hasLoginPendingFlag,
   hasLogoutFlag,
   resetLogoutWaitForTests,
+  setLoginPendingFlag,
+  setLogoutFlag,
   setServerSession,
 } from '../session/sessionGate';
 import { clearAccessToken, getAccessToken } from '../session/tokenStore';
@@ -179,5 +182,125 @@ describe('auth cookie race', () => {
     expect(hasLoginPendingFlag()).toBe(false);
     expect(hasLogoutFlag()).toBe(false);
     expect(getAccessToken()).toBe('a1');
+  });
+
+  it('keeps incomplete-login flags when logout returns HTTP 503', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/api/auth/otp/select-patient')) {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          text: async () => {
+            throw new TypeError('body read failed');
+          },
+        } as unknown as Response;
+      }
+      if (path.includes('/api/auth/logout')) {
+        return {
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          text: async () =>
+            JSON.stringify({
+              success: false,
+              error_details: { code: 'INTERNAL', message: 'unavailable' },
+            }),
+        } as unknown as Response;
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    await expect(selectPatient('sel', 1)).rejects.toMatchObject({ code: 'NETWORK' });
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/auth/logout'))).toBe(true);
+    });
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+
+    await expect(logoutClearingFlag(null)).resolves.toBe('keep');
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+  });
+
+  it('old cookie clear finishing during a new selectPatient does not drop new pending', async () => {
+    const fetchMock = vi.mocked(fetch);
+    let releaseLogout!: () => void;
+    const logoutGate = new Promise<void>((r) => {
+      releaseLogout = r;
+    });
+    let selectStarted = false;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/api/auth/logout')) {
+        await logoutGate;
+        return {
+          ok: true,
+          status: 204,
+          statusText: 'No Content',
+          headers: new Headers(),
+          text: async () => '',
+        } as unknown as Response;
+      }
+      if (path.includes('/api/auth/otp/select-patient')) {
+        selectStarted = true;
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          text: async () =>
+            JSON.stringify({
+              success: true,
+              data: { access: 'a2', access_expires_in: 900, session: 's2' },
+            }),
+        } as unknown as Response;
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    discardStaleVerifyCookie();
+    await vi.waitFor(() => {
+      expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/api/auth/logout'))).toBe(true);
+    });
+
+    const selectPromise = selectPatient('sel', 2);
+    await vi.waitFor(() => {
+      expect(hasLoginPendingFlag()).toBe(true);
+    });
+    releaseLogout();
+    const tok = await selectPromise;
+    expect(selectStarted).toBe(true);
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+    expect(getAccessToken()).toBeNull();
+    acceptLoginSession(tok);
+    expect(hasLoginPendingFlag()).toBe(false);
+    expect(getAccessToken()).toBe('a2');
+  });
+
+  it('rejects incomplete acceptLoginSession without clearing pending flags', () => {
+    setLoginPendingFlag();
+    setLogoutFlag();
+    expect(() =>
+      acceptLoginSession({ access: 'only-access' } as { access: string; access_expires_in: number }),
+    ).toThrow();
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
+    expect(getAccessToken()).toBeNull();
+
+    expect(() =>
+      acceptLoginSession({
+        access: 'a',
+        access_expires_in: 900,
+      }),
+    ).toThrow();
+    expect(hasLoginPendingFlag()).toBe(true);
+    expect(hasLogoutFlag()).toBe(true);
   });
 });
