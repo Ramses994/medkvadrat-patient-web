@@ -1324,10 +1324,19 @@ test('profile shows API phone/email as-is and one logout button', async ({ page 
 });
 
 test('login with profile choice', async ({ page }) => {
+  let selectPatientHits = 0;
+  await page.route('**/api/auth/otp/select-patient', async (route) => {
+    selectPatientHits += 1;
+    await route.continue();
+  });
   await login(page, '+7 900 000-00-01', '123456');
   await expect(page.getByRole('heading', { name: 'Выберите профиль' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Профиль 1' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Профиль 2' })).toBeVisible();
+  expect(selectPatientHits).toBe(0);
   await page.getByRole('button', { name: 'Профиль 1' }).click();
   await expect(page.getByRole('heading', { name: 'Мои записи' })).toBeVisible();
+  expect(selectPatientHits).toBe(1);
 });
 
 test('F5 keeps the session', async ({ page }) => {

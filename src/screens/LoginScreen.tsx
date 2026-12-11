@@ -107,6 +107,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
           setErr({ code: 'INTERNAL', status: 500 });
           return;
         }
+        // One candidate → complete select without an extra screen. Two or more → chooser.
+        // API must list every adult card on the phone after a valid code (not one mailbox only).
         if (res.patient_candidates.length === 1) {
           const tok = await selectPatient(res.select_token, res.patient_candidates[0].patient_id);
           if (!verifyGate.current.isCurrent(gen)) {
