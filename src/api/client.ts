@@ -699,7 +699,9 @@ async function requestBinary(path: string, opts: BinaryOpts = {}): Promise<Blob>
   }
 
   if (!res.ok) {
-    throw new ApiError(res.status === 404 ? 'NOT_FOUND' : 'INTERNAL', res.status, false);
+    if (res.status === 404) throw new ApiError('NOT_FOUND', 404, false);
+    if (res.status === 503) throw new ApiError('STUDY_UNAVAILABLE', 503, true);
+    throw new ApiError('INTERNAL', res.status, false);
   }
   const type = (res.headers.get('content-type') || '').toLowerCase();
   if (!type.includes('application/pdf')) {

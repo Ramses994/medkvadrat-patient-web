@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, fetchStudyPdf, getLabPanels, getStudies, getVisitResult, getVisits } from '../api/client';
-import type { Appointment, LabPanel, StudyItem, VisitResult } from '../api/types';
-import { isStaleSessionError } from '../session/sessionGate';
-import { AppointmentCard } from '../ui/AppointmentCard';
-import { ErrorBox } from '../ui/ErrorBox';
-import { formatAppointmentWhen } from '../ui/datetime';
-import { StudyPdfPages } from './studyPdfPages';
 import {
   isStudyEscape,
   isStudyOpenDisabled,
   preventStudyContextMenu,
   publicStudyDateLabel,
   publicStudyDescription,
+  publicStudyOpenError,
   publicStudyTitle,
   publicStudyUnavailableHint,
 } from './studyView';
+import type { Appointment, LabPanel, StudyItem, VisitResult } from '../api/types';
+import { isStaleSessionError } from '../session/sessionGate';
+import { AppointmentCard } from '../ui/AppointmentCard';
+import { ErrorBox } from '../ui/ErrorBox';
+import { formatAppointmentWhen } from '../ui/datetime';
+import { StudyPdfPages } from './studyPdfPages';
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 import { LabPanelList } from './LabPanelList';
@@ -189,7 +190,8 @@ export function HistoryScreen() {
     } catch (e) {
       if (studyGenRef.current !== gen) return;
       if (isStaleSessionError(e)) return;
-      setStudyViewErr('Файл обследования недоступен.');
+      const ae = e instanceof ApiError ? e : null;
+      setStudyViewErr(publicStudyOpenError(ae ? { code: ae.code, status: ae.status } : null));
     } finally {
       if (studyGenRef.current === gen) setStudyLoading(false);
     }

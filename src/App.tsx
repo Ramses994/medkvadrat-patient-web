@@ -4,6 +4,7 @@ import {
   canDisplayPatientData,
   clearAccessSchedule,
   configureSessionHooks,
+  getProfile,
   isDisplayExpired,
   loadRuntimeConfig,
   logoutAfterFlag,
@@ -52,6 +53,7 @@ export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'boot' });
   const [ownsLock, setOwnsLock] = useState(false);
   const [clinicPhone, setClinicPhone] = useState('');
+  const [profileChip, setProfileChip] = useState('');
   const lockRelease = useRef<(() => void) | null>(null);
   const cabinetTab = useRef<Tab>('appointments');
 
@@ -65,8 +67,20 @@ export function App() {
     clearAccessToken();
     setServerSession(null);
     clearAccessSchedule();
+    setProfileChip('');
     showLogin();
   }, [showLogin]);
+
+  const loadProfileChip = useCallback(() => {
+    void getProfile()
+      .then((p) => {
+        const label = (p.select_label || '').trim();
+        setProfileChip(label);
+      })
+      .catch(() => {
+        setProfileChip('');
+      });
+  }, []);
 
   const doLogout = useCallback(async () => {
     const session = getServerSession();
@@ -87,7 +101,8 @@ export function App() {
     }
     cabinetTab.current = 'appointments';
     setPhase({ kind: 'cabinet', tab: 'appointments' });
-  }, [showLogin]);
+    loadProfileChip();
+  }, [showLogin, loadProfileChip]);
 
   const releaseLock = useCallback(() => {
     lockRelease.current?.();
@@ -99,7 +114,8 @@ export function App() {
     const t = tab ?? cabinetTab.current;
     cabinetTab.current = t;
     setPhase({ kind: 'cabinet', tab: t });
-  }, []);
+    loadProfileChip();
+  }, [loadProfileChip]);
 
   /** Ю1: hide data immediately, then one refresh; Ю2: ignore if generation changed. */
   const runDisplayRevalidate = useCallback(() => {
@@ -280,7 +296,14 @@ export function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand">МедКвадрат</div>
+        <div className="brand-row">
+          <div className="brand">МедКвадрат</div>
+          {showPatientData && profileChip ? (
+            <span className="profile-chip" title="Активный профиль">
+              {profileChip}
+            </span>
+          ) : null}
+        </div>
         {showPatientData ? (
           <button type="button" className="btn ghost" onClick={() => void doLogout()}>
             Выйти
