@@ -13,6 +13,7 @@ import {
   publicStudyDateLabel,
   publicStudyDescription,
   publicStudyTitle,
+  publicStudyUnavailableHint,
 } from './studyView';
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
@@ -406,17 +407,24 @@ export function HistoryScreen() {
       ) : null}
       {studies?.map((item) => {
         const openDisabled = isStudyOpenDisabled(item.availability);
+        const unavailableHint = publicStudyUnavailableHint(item.availability);
         return (
           <div key={item.study_id} className="row-between">
             <div className="stack">
               <span className="muted">{publicStudyDateLabel(item.study_date)}</span>
               <span>{publicStudyDescription(item)}</span>
+              {unavailableHint ? <span className="muted">{unavailableHint}</span> : null}
             </div>
             <button
               type="button"
               className="btn"
               disabled={openDisabled}
-              title={openDisabled ? 'Файл обследования недоступен.' : undefined}
+              aria-disabled={openDisabled}
+              aria-label={
+                openDisabled
+                  ? `${publicStudyDescription(item)} — вложение недоступно`
+                  : `Смотреть: ${publicStudyDescription(item)}`
+              }
               ref={(node) => {
                 if (node) studyBtnRefs.current.set(item.study_id, node);
                 else studyBtnRefs.current.delete(item.study_id);

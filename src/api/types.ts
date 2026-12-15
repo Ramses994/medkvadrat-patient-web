@@ -110,7 +110,19 @@ export type VisitResult = {
   exam_name?: string | null;
 };
 
-export type StudyKind = 'ecg' | 'lab' | 'study';
+export type StudyKind =
+  | 'ecg'
+  | 'lab'
+  | 'study'
+  | 'uzi'
+  | 'xray'
+  | 'ct'
+  | 'mri'
+  | 'holter'
+  | 'echo'
+  | 'endo'
+  | 'spiro'
+  | 'mmg';
 
 export type StudyAvailability = 'available' | 'unavailable' | 'unknown';
 

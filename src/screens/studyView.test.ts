@@ -7,6 +7,7 @@ import {
   publicStudyDateLabel,
   publicStudyDescription,
   publicStudyTitle,
+  publicStudyUnavailableHint,
 } from './studyView';
 
 describe('publicStudyTitle', () => {
@@ -31,8 +32,19 @@ describe('study card helpers', () => {
   });
 
   it('prefers description over title for the card caption', () => {
-    expect(publicStudyDescription({ description: 'ЭКГ', title: 'Обследование' })).toBe('ЭКГ');
+    expect(publicStudyDescription({ description: 'Электрокардиография', title: 'Обследование' })).toBe(
+      'Электрокардиография',
+    );
+    expect(publicStudyDescription({ description: 'Электрокардиография · 2', title: 'ЭКГ' })).toBe(
+      'Электрокардиография · 2',
+    );
     expect(publicStudyDescription({ title: 'Обследование' })).toBe('Обследование');
+  });
+
+  it('shows a visible unavailable hint for unavailable studies', () => {
+    expect(publicStudyUnavailableHint('unavailable')).toBeTruthy();
+    expect(publicStudyUnavailableHint('available')).toBeNull();
+    expect(publicStudyUnavailableHint('unknown')).toBeNull();
   });
 });
 

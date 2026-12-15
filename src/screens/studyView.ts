@@ -1,19 +1,58 @@
-/** Safe on-screen label. A raw attachment name never stays visible. */
+/** Safe on-screen category label. A raw attachment name never stays visible. */
 export function publicStudyTitle(raw: string): string {
   const n = raw.toLowerCase();
+  if (n.includes('холтер') || n.includes('holter')) return 'Холтер';
+  if (n.includes('эхокг') || n.includes('эхо-кг')) return 'ЭхоКГ';
   if (n.includes('экг') || n.includes('ecg')) return 'ЭКГ';
-  if (n.includes('кдл') || n.includes('лаб') || n.includes('анализ')) {
+  if (n.includes('кдл') || n.includes('лаб') || n.includes('анализ') || n.includes('пцр')) {
     return 'Лабораторное исследование';
   }
-  if (raw === 'Обследование') return raw;
+  if (n.includes('узи') || n.includes('ультраз')) return 'УЗИ';
+  if (n.includes('маммо') || n.includes('ммг')) return 'Маммография';
+  if (n.includes('флюор') || n.includes('рентген')) return 'Рентген';
+  if (n.includes('мрт') || n.includes('mri')) return 'МРТ';
+  if (n.includes('компьютерн') || /(^|[^а-яa-z])кт([^а-яa-z]|$)/i.test(n)) return 'КТ';
+  if (n.includes('фгдс') || n.includes('эндоскоп') || n.includes('колоноскоп')) return 'Эндоскопия';
+  if (n.includes('спиро')) return 'Спирометрия';
+  if (raw === 'Обследование' || raw === 'Холтер' || raw === 'ЭхоКГ' || raw === 'УЗИ' || raw === 'Рентген' || raw === 'КТ' || raw === 'МРТ' || raw === 'Эндоскопия' || raw === 'Спирометрия' || raw === 'Маммография' || raw === 'ЭКГ' || raw === 'Лабораторное исследование') {
+    return raw;
+  }
   return 'Обследование';
 }
 
-/** Card caption: prefer server description, else safe title. */
+/** Card caption: prefer server description (may include · N), else safe title. */
 export function publicStudyDescription(item: { description?: string; title: string }): string {
   const d = (item.description || '').trim();
-  if (d) return publicStudyTitle(d);
-  return publicStudyTitle(item.title);
+  if (!d) return publicStudyTitle(item.title);
+  const known = [
+    'Электрокардиография',
+    'Лабораторное исследование',
+    'Ультразвуковое исследование',
+    'Рентгенография',
+    'Компьютерная томография',
+    'Магнитно-резонансная томография',
+    'Суточное мониторирование ЭКГ',
+    'Эхокардиография',
+    'Эндоскопическое исследование',
+    'Спирометрия',
+    'Маммография',
+    'Медицинское обследование',
+  ];
+  // Keep server ordinal suffix; pass known API phrases through unchanged.
+  const m = d.match(/^(.*?)( · \d+)$/);
+  if (m) {
+    if (known.includes(m[1])) return d;
+    return `${publicStudyTitle(m[1])}${m[2]}`;
+  }
+  if (known.includes(d)) return d;
+  return publicStudyTitle(d);
+}
+
+export function publicStudyUnavailableHint(availability: string | null | undefined): string | null {
+  if (availability === 'unavailable') {
+    return 'Вложение сейчас недоступно';
+  }
+  return null;
 }
 
 /** Display study_date or a neutral placeholder. */
