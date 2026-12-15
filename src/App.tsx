@@ -37,6 +37,7 @@ import {
   trackLogoutNetwork,
 } from './session/sessionGate';
 import { clearAccessToken } from './session/tokenStore';
+import { PROFILE_CHIP_CLEARED, resolveProfileChip } from './ui/profileChip';
 
 type Tab = 'appointments' | 'history' | 'profile';
 type Phase =
@@ -67,18 +68,23 @@ export function App() {
     clearAccessToken();
     setServerSession(null);
     clearAccessSchedule();
-    setProfileChip('');
+    setProfileChip(PROFILE_CHIP_CLEARED);
     showLogin();
   }, [showLogin]);
 
   const loadProfileChip = useCallback(() => {
+    const gen = getGeneration();
     void getProfile()
       .then((p) => {
-        const label = (p.select_label || '').trim();
-        setProfileChip(label);
+        const next = resolveProfileChip(gen, isCurrentGeneration, {
+          ok: true,
+          select_label: p.select_label,
+        });
+        if (next !== null) setProfileChip(next);
       })
       .catch(() => {
-        setProfileChip('');
+        const next = resolveProfileChip(gen, isCurrentGeneration, { ok: false });
+        if (next !== null) setProfileChip(next);
       });
   }, []);
 
