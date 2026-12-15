@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  applyTokens,
+  acceptLoginSession,
   canDisplayPatientData,
   clearAccessSchedule,
   configureSessionHooks,
@@ -22,9 +22,9 @@ import { SelectProfileScreen } from './screens/SelectProfileScreen';
 import { shouldWatchIdle, startIdleWatch } from './session/idle';
 import {
   advanceSession,
-  clearLogoutFlag,
   getGeneration,
   getServerSession,
+  hasLoginPendingFlag,
   hasLogoutFlag,
   holdCabinetLock,
   isCurrentGeneration,
@@ -45,7 +45,7 @@ type Phase =
   | { kind: 'waiting' }
   | { kind: 'checking' }
   | { kind: 'login' }
-  | { kind: 'select'; requestId: string; candidates: PatientCandidate[] }
+  | { kind: 'select'; selectToken: string; candidates: PatientCandidate[] }
   | { kind: 'cabinet'; tab: Tab };
 
 export function App() {
@@ -78,11 +78,16 @@ export function App() {
   const enterCabinet = useCallback((tokens: TokenPair) => {
     advanceSession();
     resetSharedRefresh();
-    clearLogoutFlag();
-    applyTokens(tokens);
+    try {
+      acceptLoginSession(tokens);
+    } catch {
+      // Incomplete payload: do not clear pending/logout flags (reload must not restore).
+      showLogin();
+      return;
+    }
     cabinetTab.current = 'appointments';
     setPhase({ kind: 'cabinet', tab: 'appointments' });
-  }, []);
+  }, [showLogin]);
 
   const releaseLock = useCallback(() => {
     lockRelease.current?.();
@@ -111,7 +116,7 @@ export function App() {
     if (!isCurrentGeneration(bootGen)) return;
     setClinicPhone(cfg.clinic_phone || '');
 
-    if (hasLogoutFlag()) {
+    if (hasLogoutFlag() || hasLoginPendingFlag()) {
       await logoutAfterFlag();
       if (!isCurrentGeneration(bootGen)) return;
       setPhase({ kind: 'login' });
@@ -318,15 +323,15 @@ export function App() {
       {phase.kind === 'login' ? (
         <LoginScreen
           onTokens={(tokens) => enterCabinet(tokens)}
-          onCandidates={(requestId, candidates) =>
-            setPhase({ kind: 'select', requestId, candidates })
+          onCandidates={(selectToken, candidates) =>
+            setPhase({ kind: 'select', selectToken, candidates })
           }
         />
       ) : null}
 
       {phase.kind === 'select' ? (
         <SelectProfileScreen
-          requestId={phase.requestId}
+          selectToken={phase.selectToken}
           candidates={phase.candidates}
           onTokens={(tokens) => enterCabinet(tokens)}
           onBack={showLogin}

@@ -6,7 +6,15 @@ import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
 import { formatAppointmentWhen } from '../ui/datetime';
 import { StudyPdfPages } from './studyPdfPages';
-import { isStudyEscape, preventStudyContextMenu, publicStudyTitle } from './studyView';
+import {
+  isStudyEscape,
+  isStudyOpenDisabled,
+  preventStudyContextMenu,
+  publicStudyDateLabel,
+  publicStudyDescription,
+  publicStudyTitle,
+  publicStudyUnavailableHint,
+} from './studyView';
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 import { LabPanelList } from './LabPanelList';
@@ -161,6 +169,7 @@ export function HistoryScreen() {
   }, [openId, openStudy, closeResult, closeStudy]);
 
   const openStudyView = useCallback(async (item: StudyItem) => {
+    if (isStudyOpenDisabled(item.availability)) return;
     const gen = studyGenRef.current + 1;
     studyGenRef.current = gen;
     studyAbortRef.current?.abort();
@@ -385,26 +394,48 @@ export function HistoryScreen() {
       >
         Обследования
       </h3>
-      {studyErr ? <p className="muted">Список обследований сейчас недоступен.</p> : null}
+      {studyErr ? (
+        <div className="stack">
+          <p className="muted">Список обследований сейчас недоступен.</p>
+          <button type="button" className="btn ghost" onClick={() => void load(years)}>
+            Повторить
+          </button>
+        </div>
+      ) : null}
       {studies && studies.length === 0 && !studyErr ? (
         <p className="muted">PDF-вложений обследований нет.</p>
       ) : null}
-      {studies?.map((item) => (
-        <div key={item.study_id} className="row-between">
-          <span>{publicStudyTitle(item.title)}</span>
-          <button
-            type="button"
-            className="btn"
-            ref={(node) => {
-              if (node) studyBtnRefs.current.set(item.study_id, node);
-              else studyBtnRefs.current.delete(item.study_id);
-            }}
-            onClick={() => void openStudyView(item)}
-          >
-            Смотреть
-          </button>
-        </div>
-      ))}
+      {studies?.map((item) => {
+        const openDisabled = isStudyOpenDisabled(item.availability);
+        const unavailableHint = publicStudyUnavailableHint(item.availability);
+        return (
+          <div key={item.study_id} className="row-between">
+            <div className="stack">
+              <span className="muted">{publicStudyDateLabel(item.study_date)}</span>
+              <span>{publicStudyDescription(item)}</span>
+              {unavailableHint ? <span className="muted">{unavailableHint}</span> : null}
+            </div>
+            <button
+              type="button"
+              className="btn"
+              disabled={openDisabled}
+              aria-disabled={openDisabled}
+              aria-label={
+                openDisabled
+                  ? `${publicStudyDescription(item)} — вложение недоступно`
+                  : `Смотреть: ${publicStudyDescription(item)}`
+              }
+              ref={(node) => {
+                if (node) studyBtnRefs.current.set(item.study_id, node);
+                else studyBtnRefs.current.delete(item.study_id);
+              }}
+              onClick={() => void openStudyView(item)}
+            >
+              Смотреть
+            </button>
+          </div>
+        );
+      })}
 
       {openStudy !== null ? (
         <div className="modal-backdrop" role="presentation">
@@ -429,7 +460,18 @@ export function HistoryScreen() {
             </div>
             <div className="modal-body stack">
               {studyLoading ? <p className="muted">Загружаем…</p> : null}
-              {studyViewErr ? <p className="muted">{studyViewErr}</p> : null}
+              {studyViewErr ? (
+                <div className="stack">
+                  <p className="muted">{studyViewErr}</p>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => openStudy && void openStudyView(openStudy)}
+                  >
+                    Повторить
+                  </button>
+                </div>
+              ) : null}
               {studyData ? <StudyPdfPages data={studyData} /> : null}
             </div>
           </div>

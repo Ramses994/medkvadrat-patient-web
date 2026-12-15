@@ -14,21 +14,28 @@ import type {
 import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import {
   ACCESS_REFRESH_SKEW_MS,
+  clearLoginPendingFlag,
   clearLogoutFlag,
   combineSignals,
   getAbortSignal,
   getGeneration,
+  getLoginPendingAttemptId,
   getServerSession,
+  hasLoginPendingFlag,
   hasLogoutFlag,
   isCurrentGeneration,
   isSessionChangedError,
   isStaleSessionError,
+  newLoginAttemptId,
   nowMs,
   PREEMPT_REFRESH_MIN_TTL_SEC,
   REFRESH_RACE_RETRY_MS,
   SessionChangedError,
+  setLoginPendingFlag,
+  setLogoutFlag,
   setServerSession,
   StaleSessionError,
+  trackLogoutNetwork,
   waitForLogoutSettled,
 } from '../session/sessionGate';
 
@@ -58,6 +65,135 @@ let displayExpiryTimer = 0;
 let preemptRefreshTimer = 0;
 let onDisplayExpired: (() => void) | null = null;
 let onPreemptRefresh: (() => void) | null = null;
+/** Aborts in-flight OTP verify / select-patient so a late Set-Cookie cannot land. */
+let loginAuthAbort: AbortController | null = null;
+/** Aborts discard-logout clearing an orphaned cookie once a newer login is accepted. */
+let discardCookieAbort: AbortController | null = null;
+/** Bumped when a login cookie/session is accepted; discard logout is tied to the prior epoch. */
+let authCookieEpoch = 0;
+/** Serializes cookie-setting select-patient completions. */
+let loginCompletionTail: Promise<void> = Promise.resolve();
+
+/** Cancel in-flight verify/select so a superseded attempt cannot set lk_refresh. */
+export function abortInflightLoginAuth(): void {
+  loginAuthAbort?.abort();
+  loginAuthAbort = null;
+}
+
+/**
+ * Abort any in-flight verify/select and clear a cookie that may already have been
+ * applied from Set-Cookie while the aborted response body was still being read.
+ * Also resumes clear when an incomplete select left login-pending without a live request
+ * (does not restart clear for a plain user-logout flag alone).
+ */
+export function cancelLoginAttempt(): void {
+  const inflight = loginAuthAbort;
+  if (inflight) {
+    const wasLive = !inflight.signal.aborted;
+    inflight.abort();
+    loginAuthAbort = null;
+    if (wasLive) {
+      discardStaleVerifyCookie();
+      return;
+    }
+  }
+  if (hasLoginPendingFlag()) discardStaleVerifyCookie();
+}
+
+function takeLoginAuthSignal(): AbortSignal {
+  cancelLoginAttempt();
+  const ac = new AbortController();
+  loginAuthAbort = ac;
+  return ac.signal;
+}
+
+function releaseLoginAuthSignal(signal: AbortSignal): void {
+  if (loginAuthAbort && loginAuthAbort.signal === signal) {
+    loginAuthAbort = null;
+  }
+}
+
+/** Await tracked stale-cookie logout (OTP completion waits on the same gate). */
+export function awaitStaleCookieClear(): Promise<void> {
+  return waitForLogoutSettled();
+}
+
+/** Web login completion requires access + positive TTL + opaque session id. */
+export function isCompleteLoginSession(data: unknown): data is TokenPair {
+  if (!data || typeof data !== 'object') return false;
+  const d = data as TokenPair;
+  return (
+    typeof d.access === 'string' &&
+    d.access.length > 0 &&
+    typeof d.access_expires_in === 'number' &&
+    Number.isFinite(d.access_expires_in) &&
+    d.access_expires_in > 0 &&
+    typeof d.session === 'string' &&
+    d.session.length > 0
+  );
+}
+
+/**
+ * Bind incomplete-login flags to a cross-tab unique attempt id (localStorage).
+ * Throws when the shared mark cannot be persisted — caller must not send selectPatient.
+ */
+function markLoginPendingAttempt(): string {
+  authCookieEpoch += 1;
+  const attemptId = newLoginAttemptId();
+  if (!setLoginPendingFlag(attemptId)) {
+    throw new ApiError('INTERNAL', 500, true);
+  }
+  setLogoutFlag();
+  return attemptId;
+}
+
+/**
+ * Accept tokens from the current login attempt: validate required fields first,
+ * then bump cookie epoch (aborting any in-flight stale-cookie logout) and apply.
+ * Incomplete payloads leave pending/logout flags untouched.
+ */
+export function acceptLoginSession(data: TokenPair): void {
+  if (!isCompleteLoginSession(data)) {
+    throw new ApiError('INTERNAL', 500, false);
+  }
+  const pendingAttempt = getLoginPendingAttemptId();
+  authCookieEpoch += 1;
+  discardCookieAbort?.abort();
+  discardCookieAbort = null;
+  if (pendingAttempt != null) clearLoginPendingFlag(pendingAttempt);
+  clearLogoutFlag();
+  applyTokens(data);
+}
+
+/**
+ * Late verify/select may have set HttpOnly lk_refresh while the UI already moved on.
+ * Clear that cookie only when no newer session is open; track logout so OTP waits,
+ * and abort the clear if a newer login is accepted before the response arrives.
+ * Flags clear only after confirmed logout HTTP 2xx for the attempt id captured up front.
+ */
+export function discardStaleVerifyCookie(): void {
+  if (getAccessToken() || getServerSession()) return;
+  const epoch = authCookieEpoch;
+  // Capture before the network call; null means we must not clear a later attempt's mark.
+  const pendingAttempt = getLoginPendingAttemptId();
+  setLogoutFlag();
+  const ac = new AbortController();
+  discardCookieAbort?.abort();
+  discardCookieAbort = ac;
+  void trackLogoutNetwork(async () => {
+    try {
+      await logoutSession(null, ac.signal);
+      if (epoch !== authCookieEpoch) return;
+      if (pendingAttempt == null) return;
+      clearLoginPendingFlag(pendingAttempt);
+      clearLogoutFlag();
+    } catch {
+      // Keep flags on network/5xx/abort — only confirmed 2xx clears incomplete login.
+    } finally {
+      if (discardCookieAbort === ac) discardCookieAbort = null;
+    }
+  });
+}
 
 export function configureSessionHooks(hooks: {
   refresh: RefreshFn;
@@ -76,6 +212,16 @@ export function configureSessionHooks(hooks: {
 export function resetSharedRefresh(): void {
   refreshInFlight = null;
   refreshSessionInFlight = null;
+}
+
+/** Test helper: drop in-flight login completion/abort bookkeeping between cases. */
+export function resetLoginAuthForTests(): void {
+  loginAuthAbort?.abort();
+  loginAuthAbort = null;
+  discardCookieAbort?.abort();
+  discardCookieAbort = null;
+  loginCompletionTail = Promise.resolve();
+  authCookieEpoch = 0;
 }
 
 export function getDisplayUntilMs(): number {
@@ -147,7 +293,13 @@ export function __testSharedRefreshState(): { inFlight: boolean } {
 }
 
 async function parseEnvelope<T>(res: Response): Promise<ApiEnvelope<T>> {
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    // Headers (and Set-Cookie) may already be applied; surface as retryable network failure.
+    throw new ApiError('NETWORK', 0, true);
+  }
   if (!text) return { success: res.ok };
   try {
     return JSON.parse(text) as ApiEnvelope<T>;
@@ -291,15 +443,65 @@ export function requestOtp(phone: string, channel: OtpChannel = 'email'): Promis
   return request('/api/auth/otp/request', { body: { phone, channel }, afterLogout: true });
 }
 
-export function verifyOtp(requestId: string, code: string): Promise<OtpVerifyResult> {
-  return request('/api/auth/otp/verify', { body: { request_id: requestId, code }, afterLogout: true });
+export async function verifyOtp(requestId: string, code: string): Promise<OtpVerifyResult> {
+  const signal = takeLoginAuthSignal();
+  try {
+    return await request('/api/auth/otp/verify', {
+      body: { request_id: requestId, code },
+      afterLogout: true,
+      signal,
+    });
+  } finally {
+    releaseLoginAuthSignal(signal);
+  }
 }
 
-export function selectPatient(requestId: string, patientId: number): Promise<TokenPair> {
-  return request('/api/auth/otp/select-patient', {
-    body: { request_id: requestId, patient_id: patientId },
-    afterLogout: true,
+/**
+ * Cookie-setting login completion. Serialized so a superseded select cannot race a newer one;
+ * shares the login AbortController so a newer attempt aborts an in-flight select.
+ * Sets the durable logout flag after aborting prior attempts and before the request so a
+ * Set-Cookie that lands without an accepted body cannot survive phone-change clear or reload
+ * (cleared only by acceptLoginSession or a confirmed cookie-clear logout).
+ */
+export async function selectPatient(selectToken: string, patientId: number): Promise<TokenPair> {
+  // Abort prior verify/select (may start a clear for the old epoch).
+  cancelLoginAttempt();
+  // Persist shared pending before any cookie-setting request; abort if storage write fails.
+  markLoginPendingAttempt();
+  const ac = new AbortController();
+  loginAuthAbort = ac;
+  const signal = ac.signal;
+  const run = loginCompletionTail.then(async () => {
+    if (signal.aborted) throw new StaleSessionError();
+    await waitForLogoutSettled();
+    if (signal.aborted) throw new StaleSessionError();
+    if (!hasLoginPendingFlag()) {
+      // Mark must still be present before Set-Cookie can be requested.
+      throw new ApiError('INTERNAL', 500, true);
+    }
+    return request<TokenPair>('/api/auth/otp/select-patient', {
+      body: { select_token: selectToken, patient_id: patientId },
+      afterLogout: true,
+      signal,
+    });
   });
+  loginCompletionTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  try {
+    return await run;
+  } catch (e) {
+    // Storage failure before the request: do not start cookie discard.
+    if (e instanceof ApiError && e.code === 'INTERNAL' && !hasLoginPendingFlag()) {
+      throw e;
+    }
+    // Body read/parse (or other) failure after headers may already have applied Set-Cookie.
+    discardStaleVerifyCookie();
+    throw e;
+  } finally {
+    releaseLoginAuthSignal(signal);
+  }
 }
 
 export function applyTokens(data: TokenPair): void {
@@ -382,37 +584,38 @@ export async function revalidateDisplay(hooks: {
  * Logout with keepalive outside the shared AbortController.
  * Pass session explicitly so it survives local clear (Ш4).
  * Omit session for post-F5 logout-flag recovery (Ш2).
+ * extraSignal aborts an in-flight stale-cookie clear when a newer login wins.
  */
-export function logoutSession(session?: string | null): Promise<void> {
+export function logoutSession(session?: string | null, extraSignal?: AbortSignal): Promise<void> {
   const body: Record<string, string> = {};
   const sid = session === undefined ? getServerSession() : session;
   if (sid) body.session = sid;
   const ac = new AbortController();
   const timer = window.setTimeout(() => ac.abort(), 5_000);
+  const signal = extraSignal ? combineSignals(ac.signal, extraSignal) : ac.signal;
   return request<void>('/api/auth/logout', {
     method: 'POST',
     body,
     retryOn401: false,
-    signal: ac.signal,
+    signal,
     ignoreSessionAbort: true,
   }).finally(() => window.clearTimeout(timer));
 }
 
 /**
- * Run logout and clear lk_logout after any HTTP outcome.
- * Keep the flag on network failure or the 5s client abort (Э1).
+ * Run logout and clear incomplete-login / logout flags only after HTTP 2xx.
+ * Keep flags on network failure, client abort (Э1), and non-2xx (e.g. 502/503).
+ * Pending mark is cleared only for the attempt id captured before the request.
  */
 export async function logoutClearingFlag(session?: string | null): Promise<'ok' | 'keep'> {
+  const pendingAttempt = getLoginPendingAttemptId();
   try {
     await logoutSession(session);
+    if (pendingAttempt != null) clearLoginPendingFlag(pendingAttempt);
     clearLogoutFlag();
     return 'ok';
-  } catch (e) {
-    if (e instanceof ApiError && e.code === 'NETWORK') return 'keep';
-    // logoutSession maps the 5s AbortController abort to StaleSessionError.
-    if (isStaleSessionError(e)) return 'keep';
-    clearLogoutFlag();
-    return 'ok';
+  } catch {
+    return 'keep';
   }
 }
 
@@ -519,7 +722,8 @@ export function fetchStudyPdf(studyId: number, opts: { signal?: AbortSignal } = 
 }
 
 export async function quietBootstrap(): Promise<boolean> {
-  if (hasLogoutFlag()) return false;
+  // Shared incomplete-login mark (localStorage) must block cookie refresh before any /refresh.
+  if (hasLogoutFlag() || hasLoginPendingFlag()) return false;
   try {
     await refreshSession();
     return true;

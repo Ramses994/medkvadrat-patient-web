@@ -11,14 +11,14 @@ export type OtpRequestResult = {
   request_id: string;
   ttl: number;
   message: string;
-  /** `pilot` | `email` | `max`. */
+  /** `pilot` | `email` | `max` | `none`. */
   delivery?: string;
 };
 
+/** Safe profile label from OTP verify — no PII / masked email. */
 export type PatientCandidate = {
   patient_id: number;
-  full_name: string;
-  masked_email: string;
+  label: string;
 };
 
 export type TokenPair = {
@@ -30,6 +30,7 @@ export type TokenPair = {
 };
 
 export type OtpVerifyResult = TokenPair & {
+  select_token?: string;
   patient_candidates?: PatientCandidate[];
 };
 
@@ -109,12 +110,29 @@ export type VisitResult = {
   exam_name?: string | null;
 };
 
-export type StudyKind = 'ecg' | 'lab' | 'study';
+export type StudyKind =
+  | 'ecg'
+  | 'lab'
+  | 'study'
+  | 'uzi'
+  | 'xray'
+  | 'ct'
+  | 'mri'
+  | 'holter'
+  | 'echo'
+  | 'endo'
+  | 'spiro'
+  | 'mmg';
+
+export type StudyAvailability = 'available' | 'unavailable' | 'unknown';
 
 export type StudyItem = {
   study_id: number;
   kind: StudyKind;
   title: string;
+  study_date?: string | null;
+  description?: string;
+  availability?: StudyAvailability;
 };
 
 export type LabTest = {
