@@ -112,10 +112,15 @@ export type VisitResult = {
 
 export type StudyKind = 'ecg' | 'lab' | 'study';
 
+export type StudyAvailability = 'available' | 'unavailable' | 'unknown';
+
 export type StudyItem = {
   study_id: number;
   kind: StudyKind;
   title: string;
+  study_date?: string | null;
+  description?: string;
+  availability?: StudyAvailability;
 };
 
 export type LabTest = {

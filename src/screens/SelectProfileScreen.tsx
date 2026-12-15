@@ -29,11 +29,16 @@ export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack 
     } catch (e) {
       if (isStaleSessionError(e)) {
         await awaitStaleCookieClear();
+        cancelLoginAttempt();
+        onBack();
         return;
       }
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
       await awaitStaleCookieClear();
+      // Drop candidates after a failed select (token consumed / expired / denied).
+      cancelLoginAttempt();
+      onBack();
     } finally {
       setBusy(false);
     }

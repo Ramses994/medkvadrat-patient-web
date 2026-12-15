@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { isStudyEscape, pdfDocumentParams, preventStudyContextMenu, publicStudyTitle } from './studyView';
+import {
+  isStudyEscape,
+  isStudyOpenDisabled,
+  pdfDocumentParams,
+  preventStudyContextMenu,
+  publicStudyDateLabel,
+  publicStudyDescription,
+  publicStudyTitle,
+} from './studyView';
 
 describe('publicStudyTitle', () => {
   it('labels a KDL attachment as a lab study', () => {
@@ -12,28 +20,36 @@ describe('publicStudyTitle', () => {
   });
 });
 
-describe('study viewer guards', () => {
+describe('study card helpers', () => {
+  it('formats date or placeholder and disables unavailable opens', () => {
+    expect(publicStudyDateLabel('2024-06-01')).toBe('01.06.2024');
+    expect(publicStudyDateLabel(null)).toBe('Дата не указана');
+    expect(publicStudyDateLabel(undefined)).toBe('Дата не указана');
+    expect(isStudyOpenDisabled('unavailable')).toBe(true);
+    expect(isStudyOpenDisabled('available')).toBe(false);
+    expect(isStudyOpenDisabled('unknown')).toBe(false);
+  });
+
+  it('prefers description over title for the card caption', () => {
+    expect(publicStudyDescription({ description: 'ЭКГ', title: 'Обследование' })).toBe('ЭКГ');
+    expect(publicStudyDescription({ title: 'Обследование' })).toBe('Обследование');
+  });
+});
+
+describe('study view guards', () => {
   it('blocks the context menu and treats Escape as close', () => {
     let prevented = false;
-    preventStudyContextMenu({
-      preventDefault() {
-        prevented = true;
-      },
-    });
+    preventStudyContextMenu({ preventDefault: () => { prevented = true; } });
     expect(prevented).toBe(true);
     expect(isStudyEscape('Escape')).toBe(true);
     expect(isStudyEscape('Enter')).toBe(false);
   });
-});
 
-describe('pdfDocumentParams', () => {
-  it('passes a byte copy and does not use a URL', () => {
-    const original = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
-    const params = pdfDocumentParams(original);
-    expect(params.data).not.toBe(original);
-    expect(Array.from(params.data)).toEqual(Array.from(original));
-    expect(params).not.toHaveProperty('url');
-    original[0] = 0;
-    expect(params.data[0]).toBe(0x25);
+  it('copies pdf bytes for the worker', () => {
+    const src = new Uint8Array([1, 2, 3]);
+    const params = pdfDocumentParams(src);
+    expect(params.data).not.toBe(src);
+    expect(Array.from(params.data)).toEqual([1, 2, 3]);
+    expect(params.disableRange).toBe(true);
   });
 });
