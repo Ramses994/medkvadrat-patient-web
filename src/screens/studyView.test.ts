@@ -6,6 +6,7 @@ import {
   preventStudyContextMenu,
   publicStudyDateLabel,
   publicStudyDescription,
+  publicStudyOpenError,
   publicStudyTitle,
   publicStudyUnavailableHint,
 } from './studyView';
@@ -18,6 +19,14 @@ describe('publicStudyTitle', () => {
   it('keeps the fixed ECG and exam labels', () => {
     expect(publicStudyTitle('ЭКГ')).toBe('ЭКГ');
     expect(publicStudyTitle('Обследование')).toBe('Обследование');
+  });
+});
+
+describe('publicStudyOpenError', () => {
+  it('distinguishes missing file from temporary storage', () => {
+    expect(publicStudyOpenError({ code: 'NOT_FOUND', status: 404 })).toContain('не найден');
+    expect(publicStudyOpenError({ code: 'STUDY_UNAVAILABLE', status: 503 })).toContain('временно');
+    expect(publicStudyOpenError({ status: 500 })).toContain('недоступен');
   });
 });
 

@@ -37,6 +37,8 @@ export type OtpVerifyResult = TokenPair & {
 export type Profile = {
   patient_id: number;
   full_name: string;
+  /** Compact chrome label «Имя Отчество Ф.» — display only, never log/store. */
+  select_label?: string;
   phone: string;
   email: string;
   birth_date?: string;

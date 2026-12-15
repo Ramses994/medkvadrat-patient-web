@@ -71,6 +71,19 @@ export function isStudyOpenDisabled(availability: string | null | undefined): bo
   return availability === 'unavailable';
 }
 
+/** User-facing open error: distinguish missing file vs temporary storage. */
+export function publicStudyOpenError(err: { code?: string; status?: number } | null | undefined): string {
+  const code = (err?.code || '').toUpperCase();
+  const status = err?.status ?? 0;
+  if (code === 'STUDY_UNAVAILABLE' || status === 503) {
+    return 'Файл обследования временно недоступен. Попробуйте ещё раз позже.';
+  }
+  if (code === 'NOT_FOUND' || status === 404) {
+    return 'Файл обследования не найден.';
+  }
+  return 'Файл обследования недоступен.';
+}
+
 export function preventStudyContextMenu(event: { preventDefault: () => void }): void {
   event.preventDefault();
 }
