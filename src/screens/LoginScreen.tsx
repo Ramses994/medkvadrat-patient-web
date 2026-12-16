@@ -283,7 +283,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       ) : null}
 
       {showBack ? (
-        <button type="button" className="btn ghost" disabled={busy} onClick={backToStart}>
+        <button type="button" className="btn ghost" onClick={backToStart}>
           Назад
         </button>
       ) : null}
