@@ -59,7 +59,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
   const showEmailFallback = showOtpEmailFallback({ delivery, errorCode: err?.code });
   const showCodeField = requestId !== null && otpCodeFieldOpen(delivery);
   const showBack =
-    showCodeField || showEmailFallback || delivery === 'none' || err != null;
+    busy || showCodeField || showEmailFallback || delivery === 'none' || err != null;
 
   async function sendCode(nextChannel: OtpChannel = channel) {
     const apiPhone = toApiPhone(phone);

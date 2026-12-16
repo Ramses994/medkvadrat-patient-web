@@ -349,6 +349,39 @@ describe('LoginScreen stale OTP responses', () => {
     );
   });
 
+  it('Назад works during an in-flight initial send using generation gates', async () => {
+    let resolveSend!: (v: unknown) => void;
+    const sendPending = new Promise((resolve) => {
+      resolveSend = resolve;
+    });
+    requestOtp.mockImplementationOnce(() => sendPending);
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+    });
+    expect(Array.from(host.querySelectorAll('button')).some((b) => (b.textContent ?? '').trim() === 'Назад')).toBe(
+      true,
+    );
+
+    await act(async () => {
+      clickNamed(host, 'Назад');
+    });
+    await flush();
+    expect(cancelLoginAttempt).toHaveBeenCalled();
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+
+    await act(async () => {
+      resolveSend({ request_id: 'stale-req', ttl: 300, message: 'x', delivery: 'email' });
+      await sendPending;
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+  });
+
   it('Назад works during an in-flight verify using generation gates', async () => {
     requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
     let resolveVerify!: (v: unknown) => void;
