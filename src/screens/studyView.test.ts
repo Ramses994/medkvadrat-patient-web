@@ -12,8 +12,8 @@ import {
 } from './studyView';
 
 describe('publicStudyTitle', () => {
-  it('labels a KDL attachment as a lab study', () => {
-    expect(publicStudyTitle('КДЛ (Результат исследования).pdf')).toBe('Лабораторное исследование');
+  it('labels a KDL attachment in EMR style', () => {
+    expect(publicStudyTitle('КДЛ (Результат исследования).pdf')).toBe('КДЛ (Результат исследования)');
   });
 
   it('keeps the fixed ECG and exam labels', () => {
@@ -31,8 +31,13 @@ describe('publicStudyOpenError', () => {
 });
 
 describe('study card helpers', () => {
-  it('formats date or placeholder and disables unavailable opens', () => {
+  it('formats date, date+time, or placeholder without inventing a clock', () => {
     expect(publicStudyDateLabel('2024-06-01')).toBe('01.06.2024');
+    expect(publicStudyDateLabel('2024-06-01T14:30:00')).toBe('01.06.2024 14:30');
+    expect(publicStudyDateLabel('2024-06-01T00:00:00')).toBe('01.06.2024');
+    expect(publicStudyDateLabel('2024-06-01T00:01:00')).toBe('01.06.2024 00:01');
+    expect(publicStudyDateLabel('2024-02-30')).toBe('Дата не указана');
+    expect(publicStudyDateLabel('2024-06-01T24:00:00')).toBe('Дата не указана');
     expect(publicStudyDateLabel(null)).toBe('Дата не указана');
     expect(publicStudyDateLabel(undefined)).toBe('Дата не указана');
     expect(isStudyOpenDisabled('unavailable')).toBe(true);
@@ -41,11 +46,12 @@ describe('study card helpers', () => {
   });
 
   it('prefers description over title for the card caption', () => {
+    expect(publicStudyDescription({ description: 'ЭКГ', title: 'Обследование' })).toBe('ЭКГ');
     expect(publicStudyDescription({ description: 'Электрокардиография', title: 'Обследование' })).toBe(
-      'Электрокардиография',
+      'ЭКГ',
     );
-    expect(publicStudyDescription({ description: 'Электрокардиография · 2', title: 'ЭКГ' })).toBe(
-      'Электрокардиография · 2',
+    expect(publicStudyDescription({ description: 'КДЛ (Результат исследования) · 2', title: 'КДЛ' })).toBe(
+      'КДЛ (Результат исследования) · 2',
     );
     expect(publicStudyDescription({ title: 'Обследование' })).toBe('Обследование');
   });
