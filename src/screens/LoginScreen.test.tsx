@@ -322,4 +322,30 @@ describe('LoginScreen stale OTP responses', () => {
     expect(onTokens).not.toHaveBeenCalled();
     expect(getAccessToken()).toBe('newer-access');
   });
+
+  it('Назад resets intermediate OTP state to the start of the login screen', async () => {
+    requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[0]?.value;
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).not.toBeNull();
+
+    await act(async () => {
+      clickNamed(host, 'Назад');
+    });
+    await flush();
+
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+    expect(cancelLoginAttempt).toHaveBeenCalled();
+    expect(Array.from(host.querySelectorAll('button')).some((b) => (b.textContent ?? '').trim() === 'Назад')).toBe(
+      false,
+    );
+  });
 });
