@@ -109,8 +109,7 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
         }
         // One candidate → silent select-patient (still required for web cookie).
         // Two or more → SelectProfileScreen. Email OTP scopes to the confirmed
-        // mailbox (+ email-less adults on the same phone). MAX offers every adult
-        // card on the phone after a successful messenger delivery.
+        // mailbox group only. MAX scopes to confirmed messenger binding(s) only.
         if (res.patient_candidates.length === 1) {
           const tok = await selectPatient(res.select_token, res.patient_candidates[0].patient_id);
           if (!verifyGate.current.isCurrent(gen)) {

@@ -35,6 +35,9 @@ describe('study card helpers', () => {
     expect(publicStudyDateLabel('2024-06-01')).toBe('01.06.2024');
     expect(publicStudyDateLabel('2024-06-01T14:30:00')).toBe('01.06.2024 14:30');
     expect(publicStudyDateLabel('2024-06-01T00:00:00')).toBe('01.06.2024');
+    expect(publicStudyDateLabel('2024-06-01T00:01:00')).toBe('01.06.2024 00:01');
+    expect(publicStudyDateLabel('2024-02-30')).toBe('Дата не указана');
+    expect(publicStudyDateLabel('2024-06-01T24:00:00')).toBe('Дата не указана');
     expect(publicStudyDateLabel(null)).toBe('Дата не указана');
     expect(publicStudyDateLabel(undefined)).toBe('Дата не указана');
     expect(isStudyOpenDisabled('unavailable')).toBe(true);

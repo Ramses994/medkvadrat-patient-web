@@ -14,7 +14,13 @@ vi.mock('../api/client', () => ({
   },
   getVisits: vi.fn(async () => []),
   getStudies: vi.fn(async () => [
-    { study_id: 4, kind: 'lab', title: 'КДЛ (Результат исследования).pdf' },
+    {
+      study_id: 4,
+      kind: 'lab',
+      title: 'КДЛ (Результат исследования)',
+      description: 'КДЛ (Результат исследования) · 2',
+      study_date: '2024-06-01T14:30:00',
+    },
   ]),
   getLabPanels: vi.fn(async () => [
     {
@@ -71,7 +77,8 @@ describe('History study viewer', () => {
   it('shows the KDL label, blocks the context menu, and returns focus on Escape', async () => {
     fetchStudyPdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
     await renderHistory();
-    expect(host.textContent).toContain('Лабораторное исследование');
+    expect(host.textContent).toContain('КДЛ (Результат исследования) · 2');
+    expect(host.textContent).toContain('01.06.2024 14:30');
     expect(host.textContent).toContain('Общий анализ крови');
     expect(host.textContent).not.toContain('Гемоглобин');
     const panel = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('Общий анализ крови'));
