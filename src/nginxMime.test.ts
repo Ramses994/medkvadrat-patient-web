@@ -10,3 +10,17 @@ describe('nginx mjs mime', () => {
     expect(conf).toContain("connect-src 'self'");
   });
 });
+
+describe('nginx forwarded headers', () => {
+  it('forwards client XFF from a trusted edge without replacing it', () => {
+    expect(conf).toContain('proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;');
+    expect(conf).not.toMatch(
+      /location \^~ \/api\/auth\/ \{[\s\S]*?proxy_set_header X-Forwarded-For \$remote_addr;/,
+    );
+  });
+
+  it('prefers https from X-Forwarded-Proto when present', () => {
+    expect(conf).toContain('if ($http_x_forwarded_proto = https)');
+    expect(conf).toContain('proxy_set_header X-Forwarded-Proto $lk_fwd_proto;');
+  });
+});
