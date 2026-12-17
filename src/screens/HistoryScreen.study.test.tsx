@@ -113,7 +113,9 @@ describe('History study viewer', () => {
     const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     dialog?.dispatchEvent(menu);
     expect(menu.defaultPrevented).toBe(true);
-    const modalHome = [...host.querySelectorAll('.study-view button')].find((node) => node.textContent === 'Мои записи');
+    const modalHome = [...host.querySelectorAll('.study-view button')].find(
+      (node): node is HTMLButtonElement => node instanceof HTMLButtonElement && node.textContent === 'Мои записи',
+    );
     await act(async () => {
       modalHome?.click();
     });
