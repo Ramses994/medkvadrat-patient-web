@@ -285,6 +285,34 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.history-top-actions,
+.history-section-head {
+  align-items: flex-start;
+}
+
+.study-row {
+  align-items: flex-start;
+}
+
+.study-row-meta {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.study-view-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.modal-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .visit-summary {

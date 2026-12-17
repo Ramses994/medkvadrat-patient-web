@@ -370,7 +370,9 @@ export function App() {
       {showPatientData && phase.tab === 'appointments' ? (
         <AppointmentsScreen clinicPhone={clinicPhone} />
       ) : null}
-      {showPatientData && phase.tab === 'history' ? <HistoryScreen /> : null}
+      {showPatientData && phase.tab === 'history' ? (
+        <HistoryScreen onGoHome={() => showCabinet('appointments')} />
+      ) : null}
       {showPatientData && phase.tab === 'profile' ? <ProfileScreen /> : null}
     </div>
   );
