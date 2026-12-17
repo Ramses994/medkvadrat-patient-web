@@ -235,7 +235,7 @@ describe('LoginScreen stale OTP responses', () => {
     expect(onCandidates.mock.calls[0]?.[1]).toHaveLength(2);
   });
 
-  it('auto-selects when verify returns exactly one candidate', async () => {
+  it('auto-selects email when verify returns exactly one candidate', async () => {
     requestOtp.mockResolvedValue({ request_id: 'req-one', ttl: 300, message: 'x', delivery: 'email' });
     verifyOtp.mockResolvedValue({
       select_token: 'sel-one',
@@ -248,11 +248,15 @@ describe('LoginScreen stale OTP responses', () => {
     });
     await setPhone(host, '9000000000');
     await act(async () => {
+      clickNamed(host, 'E-mail');
+    });
+    await act(async () => {
       clickNamed(host, 'Получить код');
       await requestOtp.mock.results[0]?.value;
     });
     await flush();
     const codeInput = host.querySelector('input[aria-label="Код"]') as HTMLInputElement;
+    expect(codeInput).not.toBeNull();
     await act(async () => {
       const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
       proto?.call(codeInput, 'ABCDEF');
@@ -268,6 +272,42 @@ describe('LoginScreen stale OTP responses', () => {
     expect(selectPatient).toHaveBeenCalledWith('sel-one', 1587578);
     expect(onCandidates).not.toHaveBeenCalled();
     expect(onTokens).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens profile chooser for MAX even with one candidate', async () => {
+    requestOtp.mockResolvedValue({ request_id: 'req-max-one', ttl: 300, message: 'x', delivery: 'max' });
+    verifyOtp.mockResolvedValue({
+      select_token: 'sel-max-one',
+      patient_candidates: [{ patient_id: 1587578, label: 'Профиль 1' }],
+    });
+    selectPatient.mockResolvedValue({ access: 'should-not', access_expires_in: 900, session: 'x' });
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[0]?.value;
+    });
+    await flush();
+    const codeInput = host.querySelector('input[aria-label="Код"]') as HTMLInputElement;
+    expect(codeInput).not.toBeNull();
+    await act(async () => {
+      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      proto?.call(codeInput, 'ABCDEF');
+      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      clickNamed(host, 'Войти');
+      await verifyOtp.mock.results[0]?.value;
+    });
+    await flush();
+
+    expect(selectPatient).not.toHaveBeenCalled();
+    expect(onCandidates).toHaveBeenCalledTimes(1);
+    expect(onCandidates.mock.calls[0]?.[0]).toBe('sel-max-one');
+    expect(onCandidates.mock.calls[0]?.[1]).toHaveLength(1);
   });
 
   it('discards late single-profile verify cookie when no newer session is open', async () => {
