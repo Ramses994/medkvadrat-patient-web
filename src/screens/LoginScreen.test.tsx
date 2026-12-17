@@ -322,4 +322,110 @@ describe('LoginScreen stale OTP responses', () => {
     expect(onTokens).not.toHaveBeenCalled();
     expect(getAccessToken()).toBe('newer-access');
   });
+
+  it('Назад resets intermediate OTP state to the start of the login screen', async () => {
+    requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[0]?.value;
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).not.toBeNull();
+
+    await act(async () => {
+      clickNamed(host, 'Назад');
+    });
+    await flush();
+
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+    expect(cancelLoginAttempt).toHaveBeenCalled();
+    expect(Array.from(host.querySelectorAll('button')).some((b) => (b.textContent ?? '').trim() === 'Назад')).toBe(
+      false,
+    );
+  });
+
+  it('Назад works during an in-flight initial send using generation gates', async () => {
+    let resolveSend!: (v: unknown) => void;
+    const sendPending = new Promise((resolve) => {
+      resolveSend = resolve;
+    });
+    requestOtp.mockImplementationOnce(() => sendPending);
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+    });
+    expect(Array.from(host.querySelectorAll('button')).some((b) => (b.textContent ?? '').trim() === 'Назад')).toBe(
+      true,
+    );
+
+    await act(async () => {
+      clickNamed(host, 'Назад');
+    });
+    await flush();
+    expect(cancelLoginAttempt).toHaveBeenCalled();
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+
+    await act(async () => {
+      resolveSend({ request_id: 'stale-req', ttl: 300, message: 'x', delivery: 'email' });
+      await sendPending;
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+  });
+
+  it('Назад works during an in-flight verify using generation gates', async () => {
+    requestOtp.mockResolvedValue({ request_id: 'req-1', ttl: 300, message: 'x', delivery: 'email' });
+    let resolveVerify!: (v: unknown) => void;
+    const verifyPending = new Promise((resolve) => {
+      resolveVerify = resolve;
+    });
+    verifyOtp.mockImplementationOnce(() => verifyPending);
+
+    await act(async () => {
+      root.render(<LoginScreen onTokens={onTokens} onCandidates={onCandidates} />);
+    });
+    await setPhone(host, '9000000000');
+    await act(async () => {
+      clickNamed(host, 'Получить код');
+      await requestOtp.mock.results[0]?.value;
+    });
+    await flush();
+    const codeInput = host.querySelector('input[aria-label="Код"]') as HTMLInputElement;
+    expect(codeInput).not.toBeNull();
+    await act(async () => {
+      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      proto?.call(codeInput, 'ABCDEF');
+      codeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      clickNamed(host, 'Войти');
+    });
+
+    await act(async () => {
+      clickNamed(host, 'Назад');
+    });
+    await flush();
+    expect(host.querySelector('input[aria-label="Код"]')).toBeNull();
+    expect(cancelLoginAttempt).toHaveBeenCalled();
+
+    await act(async () => {
+      resolveVerify({
+        select_token: 'stale',
+        patient_candidates: [{ patient_id: 1, label: 'X' }],
+      });
+      await verifyPending;
+    });
+    await flush();
+    expect(onCandidates).not.toHaveBeenCalled();
+    expect(onTokens).not.toHaveBeenCalled();
+  });
 });

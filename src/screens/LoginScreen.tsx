@@ -48,6 +48,19 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
     setErr(null);
   }
 
+  function backToStart() {
+    sendGate.current.invalidate();
+    cancelLoginAttempt();
+    verifyGate.current.invalidate();
+    setBusy(false);
+    resetOtpUi();
+  }
+
+  const showEmailFallback = showOtpEmailFallback({ delivery, errorCode: err?.code });
+  const showCodeField = requestId !== null && otpCodeFieldOpen(delivery);
+  const showBack =
+    busy || showCodeField || showEmailFallback || delivery === 'none' || err != null;
+
   async function sendCode(nextChannel: OtpChannel = channel) {
     const apiPhone = toApiPhone(phone);
     if (!apiPhone) {
@@ -143,9 +156,6 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
       if (verifyGate.current.isCurrent(gen)) setBusy(false);
     }
   }
-
-  const showEmailFallback = showOtpEmailFallback({ delivery, errorCode: err?.code });
-  const showCodeField = requestId !== null && otpCodeFieldOpen(delivery);
 
   return (
     <section className="panel stack">
@@ -269,6 +279,12 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
           onClick={() => void sendCode('email')}
         >
           Получить код на e-mail
+        </button>
+      ) : null}
+
+      {showBack ? (
+        <button type="button" className="btn ghost" onClick={backToStart}>
+          Назад
         </button>
       ) : null}
     </section>
