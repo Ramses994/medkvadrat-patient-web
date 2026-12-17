@@ -120,9 +120,9 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
           setErr({ code: 'INTERNAL', status: 500 });
           return;
         }
-        // MAX: always open SelectProfileScreen when candidates are present (even one),
-        // so multi-card phones never skip the chooser. Email: one candidate may
-        // silent-select; two or more open the chooser (mailbox-scoped group).
+        // Always open SelectProfileScreen when more than one candidate (family phone).
+        // MAX: also open for a single candidate so the profile is explicit.
+        // Email: a sole candidate may silent-select.
         if (channel === 'max' || res.patient_candidates.length > 1) {
           onCandidates(res.select_token, res.patient_candidates);
           return;
