@@ -76,11 +76,19 @@ describe('History study viewer', () => {
 
   it('shows the KDL label, blocks the context menu, and returns focus on Escape', async () => {
     fetchStudyPdf.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }));
-    await renderHistory();
+    const onGoHome = vi.fn();
+    await act(async () => {
+      root.render(<HistoryScreen onGoHome={onGoHome} />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(host.textContent).toContain('КДЛ (Результат исследования) · 2');
     expect(host.textContent).toContain('01.06.2024 14:30');
     expect(host.textContent).toContain('Общий анализ крови');
     expect(host.textContent).not.toContain('Гемоглобин');
+    const homeButtons = [...host.querySelectorAll('button')].filter((node) => node.textContent === 'Мои записи');
+    expect(homeButtons.length).toBeGreaterThanOrEqual(1);
     const panel = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('Общий анализ крови'));
     await act(async () => {
       panel?.click();
@@ -90,6 +98,8 @@ describe('History study viewer', () => {
     expect(host.textContent).toContain('Референс');
     const button = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Смотреть');
     expect(button).toBeInstanceOf(HTMLButtonElement);
+    expect(button?.className).toContain('study-view-btn');
+    expect(button?.closest('.study-row')).not.toBeNull();
     button?.focus();
     await act(async () => {
       button?.click();
@@ -103,7 +113,20 @@ describe('History study viewer', () => {
     const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     dialog?.dispatchEvent(menu);
     expect(menu.defaultPrevented).toBe(true);
-    const pages = dialog?.querySelector('.study-pages') as HTMLElement | null;
+    const modalHome = [...host.querySelectorAll('.study-view button')].find(
+      (node): node is HTMLButtonElement => node instanceof HTMLButtonElement && node.textContent === 'Мои записи',
+    );
+    await act(async () => {
+      modalHome?.click();
+    });
+    expect(onGoHome).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('.study-view')).toBeNull();
+    await act(async () => {
+      button?.click();
+    });
+    const reopened = host.querySelector('.study-view');
+    expect(reopened).not.toBeNull();
+    const pages = reopened?.querySelector('.study-pages') as HTMLElement | null;
     pages?.focus();
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

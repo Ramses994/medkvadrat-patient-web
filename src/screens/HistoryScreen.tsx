@@ -46,7 +46,11 @@ function addYears(d: Date, years: number): Date {
   return n;
 }
 
-export function HistoryScreen() {
+type HistoryScreenProps = {
+  onGoHome?: () => void;
+};
+
+export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
   const [years, setYears] = useState(1);
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
@@ -235,19 +239,26 @@ export function HistoryScreen() {
 
   return (
     <section className="stack">
-      <nav className="history-jump" aria-label="Разделы истории">
-        {HISTORY_SECTIONS.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            className="btn ghost"
-            data-jump={section.id}
-            onClick={() => jumpTo(section.id)}
-          >
-            {section.label}
+      <div className="row-between history-top-actions">
+        <nav className="history-jump" aria-label="Разделы истории">
+          {HISTORY_SECTIONS.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className="btn ghost"
+              data-jump={section.id}
+              onClick={() => jumpTo(section.id)}
+            >
+              {section.label}
+            </button>
+          ))}
+        </nav>
+        {onGoHome ? (
+          <button type="button" className="btn ghost" onClick={onGoHome}>
+            Мои записи
           </button>
-        ))}
-      </nav>
+        ) : null}
+      </div>
 
       <h2
         id="history-visits"
@@ -385,17 +396,24 @@ export function HistoryScreen() {
       {labs && labs.length === 0 && !labErr ? <p className="muted">Анализов в карте пока нет.</p> : null}
       {labs && labs.length > 0 ? <LabPanelList panels={labs} /> : null}
 
-      <h3
-        id="history-studies"
-        className="heading-flush history-section"
-        tabIndex={-1}
-        ref={(node) => {
-          if (node) sectionRefs.current.set('history-studies', node);
-          else sectionRefs.current.delete('history-studies');
-        }}
-      >
-        Обследования
-      </h3>
+      <div className="row-between history-section-head">
+        <h3
+          id="history-studies"
+          className="heading-flush history-section"
+          tabIndex={-1}
+          ref={(node) => {
+            if (node) sectionRefs.current.set('history-studies', node);
+            else sectionRefs.current.delete('history-studies');
+          }}
+        >
+          Обследования
+        </h3>
+        {onGoHome ? (
+          <button type="button" className="btn ghost" onClick={onGoHome}>
+            Мои записи
+          </button>
+        ) : null}
+      </div>
       {studyErr ? (
         <div className="stack">
           <p className="muted">Список обследований сейчас недоступен.</p>
@@ -411,15 +429,15 @@ export function HistoryScreen() {
         const openDisabled = isStudyOpenDisabled(item.availability);
         const unavailableHint = publicStudyUnavailableHint(item.availability);
         return (
-          <div key={item.study_id} className="row-between">
-            <div className="stack">
+          <div key={item.study_id} className="row-between study-row">
+            <div className="stack study-row-meta">
               <span className="muted">{publicStudyDateLabel(item.study_date)}</span>
               <span>{publicStudyDescription(item)}</span>
               {unavailableHint ? <span className="muted">{unavailableHint}</span> : null}
             </div>
             <button
               type="button"
-              className="btn"
+              className="btn study-view-btn"
               disabled={openDisabled}
               aria-disabled={openDisabled}
               aria-label={
@@ -456,9 +474,23 @@ export function HistoryScreen() {
           >
             <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">{publicStudyTitle(openStudy.title)}</h3>
-              <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
-                Закрыть
-              </button>
+              <div className="modal-header-actions">
+                {onGoHome ? (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={() => {
+                      closeStudy();
+                      onGoHome();
+                    }}
+                  >
+                    Мои записи
+                  </button>
+                ) : null}
+                <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
+                  Закрыть
+                </button>
+              </div>
             </div>
             <div className="modal-body stack">
               {studyLoading ? <p className="muted">Загружаем…</p> : null}
