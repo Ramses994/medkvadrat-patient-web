@@ -283,6 +283,27 @@ const server = http.createServer(async (req, res) => {
       return ok(res, issueTokens(res, web, meta.patient, meta.sid, meta.sessionExpiresAt));
     }
 
+    if (method === 'GET' && path === '/api/auth/cards') {
+      const token = bearer(req);
+      if (!token) return fail(res, 401, 'UNAUTHORIZED', 'Unauthorized');
+      return ok(res, [
+        { patient_id: PROFILE_A.patient_id, label: 'Профиль 1' },
+        { patient_id: PROFILE_B.patient_id, label: 'Профиль 2' },
+      ]);
+    }
+
+    if (method === 'POST' && path === '/api/auth/switch-card') {
+      const token = bearer(req);
+      if (!token) return fail(res, 401, 'UNAUTHORIZED', 'Unauthorized');
+      const prev = cookieRefresh(req);
+      const meta = prev ? refreshByToken.get(prev) : null;
+      if (!meta || meta.revokedAt != null) return fail(res, 401, 'UNAUTHORIZED', 'Unauthorized');
+      const body = await readBody(req);
+      const next = Number(body.patient_id) === PROFILE_B.patient_id ? 'B' : 'A';
+      meta.revokedAt = Date.now();
+      return ok(res, issueTokens(res, true, next, meta.sid, meta.sessionExpiresAt));
+    }
+
     if (method === 'POST' && path === '/api/auth/logout') {
       const web = isWeb(req);
       const body = await readBody(req);
@@ -318,6 +339,10 @@ const server = http.createServer(async (req, res) => {
           studies: [],
         });
       }
+      const label = accessPatient.get(token) || 'A';
+      if (label === 'B') {
+        return ok(res, [{ date: '2026-10-13', types: ['visit'], count: 1 }]);
+      }
       return ok(res, []);
     }
 
@@ -329,9 +354,46 @@ const server = http.createServer(async (req, res) => {
       }
       const label = accessPatient.get(token) || 'A';
       if (method === 'GET' && path === '/api/me/profile') return ok(res, label === 'B' ? PROFILE_B : PROFILE_A);
+      if (method === 'GET' && path === '/api/me/cards') {
+        return ok(res, [
+          { patient_id: PROFILE_A.patient_id, label: 'Профиль 1' },
+          { patient_id: PROFILE_B.patient_id, label: 'Профиль 2' },
+        ]);
+      }
       if (method === 'GET' && path === '/api/me/appointments') return ok(res, label === 'B' ? APPTS_B : APPTS_A);
       if (method === 'GET' && path === '/api/me/visits') {
+        if (label === 'B') {
+          return ok(res, {
+            items: [
+              {
+                planning_id: 0,
+                motconsu_id: 900501,
+                starts_at: '2026-10-13 10:00',
+                duration_min: 0,
+                state: 'attended',
+                is_waitlist: false,
+                doctor: { id: 21, name: 'Сидорова Анна Сергеевна' },
+                exam_name: 'Осмотр',
+                confirmation: null,
+              },
+            ],
+            available_years: [2026],
+          });
+        }
         return ok(res, { items: VISITS, available_years: [2026, 2025] });
+      }
+      if (method === 'GET' && path === '/api/me/charts/900501/result') {
+        return ok(res, {
+          planning_id: 0,
+          motconsu_id: 900501,
+          starts_at: '2026-10-13 10:00',
+          arrived: true,
+          has_protocol: true,
+          protocol_label: 'Приём завершён',
+          sections: [{ key: 'exam', title: 'Осмотр', text: 'Осмотр выполнен' }],
+          services: [],
+          referrals: [],
+        });
       }
       if (method === 'GET' && path === '/api/me/studies') {
         return ok(res, { items: [], available_years: [] });

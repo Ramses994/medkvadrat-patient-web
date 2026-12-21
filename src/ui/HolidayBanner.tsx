@@ -8,14 +8,35 @@ type Props = {
 };
 
 export function HolidayBanner({ enabled, clinicPhone = '' }: Props) {
-  const [hidden, setHidden] = useState(() => {
+  const [collapsed, setCollapsed] = useState(() => {
     try {
       return sessionStorage.getItem(HIDE_KEY) === '1';
     } catch {
       return false;
     }
   });
-  if (!enabled || hidden) return null;
+  if (!enabled) return null;
+
+  function persist(next: boolean) {
+    try {
+      sessionStorage.setItem(HIDE_KEY, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    setCollapsed(next);
+  }
+
+  if (collapsed) {
+    return (
+      <aside className="holiday-banner holiday-banner-collapsed panel" aria-label="Праздничный график работы">
+        <p className="holiday-greeting">С Новым годом! … График работы</p>
+        <button type="button" className="btn ghost" onClick={() => persist(false)}>
+          Развернуть
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="holiday-banner panel stack" aria-label="Праздничный график работы">
       <p className="holiday-greeting">С Новым годом! Желаем здоровья вам и вашим близким — команда «МедКвадрат» рядом.</p>
@@ -42,18 +63,7 @@ export function HolidayBanner({ enabled, clinicPhone = '' }: Props) {
       ) : (
         <p>Телефон для справок — в регистратуре клиники.</p>
       )}
-      <button
-        type="button"
-        className="btn ghost"
-        onClick={() => {
-          try {
-            sessionStorage.setItem(HIDE_KEY, '1');
-          } catch {
-            /* ignore */
-          }
-          setHidden(true);
-        }}
-      >
+      <button type="button" className="btn ghost" onClick={() => persist(true)}>
         Скрыть
       </button>
     </aside>

@@ -18,6 +18,7 @@ vi.mock('../api/client', () => ({
     studies: [],
   })),
   getVisitResult: vi.fn(),
+  getChartResult: vi.fn(),
   fetchStudyPdf: vi.fn(),
 }));
 
@@ -47,5 +48,10 @@ describe('CalendarScreen', () => {
     });
     expect(host.textContent).toContain('Сегодня');
     expect(host.querySelector('.calendar-grid')).not.toBeNull();
+    expect(host.textContent).not.toContain('Предыдущий');
+    expect(host.textContent).not.toContain('Следующий');
+    expect(host.querySelector('input[type="date"]')).not.toBeNull();
+    expect(host.textContent).toMatch(/←\s+\S+/);
+    expect(host.textContent).toMatch(/\S+\s+→/);
   });
 });

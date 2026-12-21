@@ -60,7 +60,7 @@ a {
 .cabinet-chrome {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 30;
   margin: -16px -16px 18px;
   padding: 12px 16px 10px;
   background: color-mix(in srgb, var(--bg) 92%, white);
@@ -71,8 +71,10 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 10px;
+  min-width: 0;
 }
 
 .topbar-actions {
@@ -80,6 +82,7 @@ a {
   flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
+  min-width: 0;
 }
 
 .brand-row {
@@ -88,6 +91,7 @@ a {
   flex-wrap: wrap;
   gap: 8px 12px;
   min-width: 0;
+  flex: 1 1 12rem;
 }
 
 .brand {
@@ -497,6 +501,31 @@ input {
   background: #f7f3ea;
 }
 
+.holiday-banner-collapsed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calendar-jump,
+.calendar-date-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.calendar-date-jump input {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--card);
+  color: var(--ink);
+}
+
 .holiday-greeting {
   margin: 0;
   font-weight: 650;
@@ -553,6 +582,9 @@ input {
 
 .calendar-cell.selected {
   background: #e8f2ef;
+  outline: 2px solid #0f5c4c;
+  outline-offset: 1px;
+  font-weight: 700;
 }
 
 .calendar-cell.holiday {
@@ -577,14 +609,45 @@ input {
 .dot.lab { background: #7a5a12; }
 .dot.study { background: #8a2f2f; }
 
+.seasonal-ny {
+  --accent: #b42318;
+  --accent-ink: #ffffff;
+}
+
 .seasonal-ny .cabinet-chrome {
-  background: linear-gradient(180deg, #eef5fb 0%, #f3f1ec 100%);
-  border-bottom-color: #c5d4e4;
+  background:
+    linear-gradient(180deg, #fff7f5 0%, #eef6f3 55%, #f3f1ec 100%);
+  border-bottom: 2px solid #b42318;
+  box-shadow: inset 0 -1px 0 #0f5c4c;
+}
+
+.seasonal-ny .app-shell,
+.seasonal-ny.app-shell {
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(180, 35, 24, 0.08) 0 2px, transparent 3px),
+    radial-gradient(circle at 82% 18%, rgba(15, 92, 76, 0.1) 0 2px, transparent 3px);
 }
 
 .seasonal-mark {
-  color: #2b4c7e;
+  color: #b42318;
   font-weight: 600;
+}
+
+.seasonal-ny .holiday-banner {
+  background: #fff8f6;
+  border-color: #e4b4ae;
+}
+
+.seasonal-ny .nav button.active,
+.seasonal-ny .btn.primary {
+  background: #b42318;
+  border-color: #b42318;
+  color: #ffffff;
+}
+
+.seasonal-ny .calendar-cell.holiday {
+  background: #eef6f3;
+  border-color: #0f5c4c;
 }
 
 @media (max-width: 390px) {

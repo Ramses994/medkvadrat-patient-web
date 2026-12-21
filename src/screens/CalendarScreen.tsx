@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, getCalendarDate, getCalendarMonth, getVisitResult, fetchStudyPdf } from '../api/client';
+import { ApiError, getCalendarDate, getCalendarMonth, getChartResult, getVisitResult, fetchStudyPdf } from '../api/client';
 import type { CalendarDateDetail, CalendarDay, StudyItem, VisitResult } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
@@ -9,6 +9,8 @@ import { formatAppointmentWhen } from '../ui/datetime';
 import { publicStudyDescription, publicStudyDateLabel, isStudyOpenDisabled } from './studyView';
 import { StudyPdfPages } from './studyPdfPages';
 import { LabPanelList } from './LabPanelList';
+import { visitKey } from './visitKey';
+import { useSwipeClose } from '../ui/useSwipeClose';
 
 type Props = {
   profileKey?: string;
@@ -30,6 +32,11 @@ function ymd(d: Date): string {
 
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
+function monthNavLabel(d: Date): string {
+  const raw = d.toLocaleString('ru-RU', { month: 'long', year: 'numeric' }).replace(/\s*г\.?$/u, '');
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
 export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
   const today = useMemo(() => moscowNow(), []);
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
@@ -42,6 +49,13 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
   const [studyData, setStudyData] = useState<Uint8Array | null>(null);
 
   const monthKey = ym(cursor);
+  const closeResult = () => setResult(null);
+  const closeStudy = () => {
+    setOpenStudy(null);
+    setStudyData(null);
+  };
+  const resultSwipe = useSwipeClose(closeResult);
+  const studySwipe = useSwipeClose(closeStudy);
 
   const loadMonth = useCallback(async () => {
     setErr(null);
@@ -98,32 +112,57 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
     }
   }
 
+  function jumpToDate(raw: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return;
+    const [y, m] = raw.split('-').map(Number);
+    setCursor(new Date(y, m - 1, 1));
+    void openDay(raw);
+  }
+
   if (err) return <ErrorBox code={err.code} status={err.status} onRetry={() => void loadMonth()} />;
   if (!days) return <p className="muted">Загружаем календарь…</p>;
 
   return (
     <section className="stack">
       <div className="row-between calendar-toolbar">
-        <button type="button" className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}>
-          Предыдущий
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
+        >
+          ← {monthNavLabel(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
         </button>
-        <h2 className="heading-flush">
-          {cursor.toLocaleString('ru-RU', { month: 'long', year: 'numeric' })}
-        </h2>
-        <button type="button" className="btn ghost" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}>
-          Следующий
+        <h2 className="heading-flush">{monthNavLabel(cursor)}</h2>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
+        >
+          {monthNavLabel(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} →
         </button>
       </div>
-      <button
-        type="button"
-        className="btn ghost"
-        onClick={() => {
-          const now = moscowNow();
-          setCursor(new Date(now.getFullYear(), now.getMonth(), 1));
-        }}
-      >
-        Сегодня
-      </button>
+      <div className="row-between calendar-jump">
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => {
+            const now = moscowNow();
+            setCursor(new Date(now.getFullYear(), now.getMonth(), 1));
+            setSelected(null);
+            setDetail(null);
+          }}
+        >
+          Сегодня
+        </button>
+        <label className="calendar-date-jump">
+          Дата
+          <input
+            type="date"
+            value={selected ?? ''}
+            onChange={(e) => jumpToDate(e.target.value)}
+          />
+        </label>
+      </div>
       <div className="calendar-legend muted">
         <span>запись</span>
         <span>приём</span>
@@ -145,6 +184,8 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
               key={cell.key}
               type="button"
               className={`calendar-cell${holiday ? ' holiday' : ''}${selected === cell.key ? ' selected' : ''}${cell.key === ymd(today) ? ' today' : ''}`}
+              aria-pressed={selected === cell.key}
+              aria-current={selected === cell.key ? 'date' : undefined}
               onClick={() => void openDay(cell.key)}
             >
               <span>{cell.day}</span>
@@ -169,11 +210,12 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
           ))}
           {detail.visits.map((item) => (
             <AppointmentCard
-              key={`v-${item.planning_id}`}
+              key={`v-${visitKey(item)}`}
               item={item}
               onOpen={async () => {
                 try {
-                  setResult(await getVisitResult(item.planning_id));
+                  if (item.planning_id > 0) setResult(await getVisitResult(item.planning_id));
+                  else if (item.motconsu_id) setResult(await getChartResult(item.motconsu_id));
                 } catch {
                   setResult(null);
                 }
@@ -209,10 +251,10 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
         </div>
       ) : null}
       {result ? (
-        <div className="panel stack">
+        <div className="panel stack" {...resultSwipe}>
           <div className="row-between">
             <h3 className="heading-flush">Результат приёма</h3>
-            <button type="button" className="btn" onClick={() => setResult(null)}>
+            <button type="button" className="btn" onClick={closeResult}>
               Закрыть
             </button>
           </div>
@@ -222,17 +264,16 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
       ) : null}
       {openStudy && studyData ? (
         <div className="modal-backdrop" role="presentation">
-          <div className="modal-panel stack study-view" role="dialog" aria-modal="true" onContextMenu={(e) => e.preventDefault()}>
+          <div
+            className="modal-panel stack study-view"
+            role="dialog"
+            aria-modal="true"
+            onContextMenu={(e) => e.preventDefault()}
+            {...studySwipe}
+          >
             <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">{publicStudyDescription(openStudy)}</h3>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setOpenStudy(null);
-                  setStudyData(null);
-                }}
-              >
+              <button type="button" className="btn" onClick={closeStudy}>
                 Закрыть
               </button>
             </div>

@@ -32,7 +32,15 @@ describe('HolidayBanner', () => {
     await act(async () => {
       hide?.click();
     });
-    expect(host.textContent).not.toContain('С Новым годом!');
+    expect(host.textContent).toContain('С Новым годом!');
+    expect(host.textContent).toContain('График работы');
+    expect(host.textContent).not.toContain('Каширка');
+    const expand = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Развернуть');
+    expect(expand).toBeTruthy();
+    await act(async () => {
+      expand?.click();
+    });
+    expect(host.textContent).toContain('Каширка');
   });
 
   it('renders nothing when disabled', async () => {

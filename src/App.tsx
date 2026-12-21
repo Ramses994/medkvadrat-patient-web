@@ -4,6 +4,7 @@ import {
   canDisplayPatientData,
   clearAccessSchedule,
   configureSessionHooks,
+  getLinkedCards,
   getProfile,
   isDisplayExpired,
   loadRuntimeConfig,
@@ -58,6 +59,7 @@ type Phase =
   | { kind: 'checking' }
   | { kind: 'login' }
   | { kind: 'select'; selectToken: string; candidates: PatientCandidate[] }
+  | { kind: 'switch'; candidates: PatientCandidate[] }
   | { kind: 'cabinet'; tab: Tab };
 
 export function App() {
@@ -67,6 +69,7 @@ export function App() {
   const [seasonalNy, setSeasonalNy] = useState(false);
   const [profileChip, setProfileChip] = useState('');
   const [profileKey, setProfileKey] = useState('');
+  const [canSwitchCard, setCanSwitchCard] = useState(false);
   const lockRelease = useRef<(() => void) | null>(null);
   const cabinetTab = useRef<Tab>('appointments');
 
@@ -82,6 +85,7 @@ export function App() {
     clearAccessSchedule();
     setProfileChip(PROFILE_CHIP_CLEARED);
     setProfileKey('');
+    setCanSwitchCard(false);
     showLogin();
   }, [showLogin]);
 
@@ -95,6 +99,13 @@ export function App() {
         });
         if (next !== null) setProfileChip(next);
         if (isCurrentGeneration(gen)) setProfileKey(String(p.patient_id));
+        void getLinkedCards()
+          .then((cards) => {
+            if (isCurrentGeneration(gen)) setCanSwitchCard(cards.length > 1);
+          })
+          .catch(() => {
+            if (isCurrentGeneration(gen)) setCanSwitchCard(false);
+          });
       })
       .catch(() => {
         const next = resolveProfileChip(gen, isCurrentGeneration, { ok: false });
@@ -328,16 +339,21 @@ export function App() {
         </div>
         {showPatientData ? (
           <div className="topbar-actions">
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => {
-                cabinetTab.current = 'appointments';
-                setPhase({ kind: 'cabinet', tab: 'appointments' });
-              }}
-            >
-              Мои записи
-            </button>
+            {canSwitchCard ? (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  void getLinkedCards()
+                    .then((cards) => {
+                      if (cards.length > 1) setPhase({ kind: 'switch', candidates: cards });
+                    })
+                    .catch(() => undefined);
+                }}
+              >
+                Сменить карту
+              </button>
+            ) : null}
             <button type="button" className="btn ghost" onClick={() => void doLogout()}>
               Выйти
             </button>
@@ -389,6 +405,15 @@ export function App() {
           candidates={phase.candidates}
           onTokens={(tokens) => enterCabinet(tokens)}
           onBack={showLogin}
+        />
+      ) : null}
+
+      {phase.kind === 'switch' ? (
+        <SelectProfileScreen
+          sessionSwitch
+          candidates={phase.candidates}
+          onTokens={(tokens) => enterCabinet(tokens)}
+          onBack={() => showCabinet()}
         />
       ) : null}
 
