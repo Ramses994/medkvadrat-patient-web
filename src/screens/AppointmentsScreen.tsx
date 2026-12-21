@@ -4,12 +4,14 @@ import type { Appointment } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
+import { HolidayBanner } from '../ui/HolidayBanner';
 
 type Props = {
   clinicPhone: string;
+  seasonalNy?: boolean;
 };
 
-export function AppointmentsScreen({ clinicPhone }: Props) {
+export function AppointmentsScreen({ clinicPhone, seasonalNy = false }: Props) {
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
 
@@ -30,13 +32,25 @@ export function AppointmentsScreen({ clinicPhone }: Props) {
   }, [load]);
 
   if (err) {
-    return <ErrorBox code={err.code} status={err.status} onRetry={() => void load()} />;
+    return (
+      <div className="stack">
+        <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
+        <ErrorBox code={err.code} status={err.status} onRetry={() => void load()} />
+      </div>
+    );
   }
   if (!items) {
-    return <p className="muted">Загружаем записи…</p>;
+    return (
+      <div className="stack">
+        <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
+        <p className="muted">Загружаем записи…</p>
+      </div>
+    );
   }
   if (items.length === 0) {
     return (
+      <div className="stack">
+        <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
       <section className="panel empty stack">
         <h2 className="heading-flush">Предстоящих записей нет</h2>
         {clinicPhone ? (
@@ -48,11 +62,13 @@ export function AppointmentsScreen({ clinicPhone }: Props) {
           <p className="muted">По вопросам записи обратитесь в регистратуру.</p>
         )}
       </section>
+      </div>
     );
   }
 
   return (
     <section className="stack">
+      <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
       <h2 className="heading-flush">Мои записи</h2>
       {items.map((item) => (
         <AppointmentCard key={item.planning_id} item={item} />

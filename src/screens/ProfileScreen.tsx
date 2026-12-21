@@ -4,8 +4,9 @@ import type { Profile } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { formatBirthDate } from '../ui/datetime';
 import { ErrorBox } from '../ui/ErrorBox';
+import { HolidayBanner } from '../ui/HolidayBanner';
 
-export function ProfileScreen() {
+export function ProfileScreen({ seasonalNy = false, clinicPhone = '' }: { seasonalNy?: boolean; clinicPhone?: string }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
 
@@ -25,10 +26,20 @@ export function ProfileScreen() {
   }, [load]);
 
   if (err) {
-    return <ErrorBox code={err.code} status={err.status} onRetry={() => void load()} />;
+    return (
+      <div className="stack">
+        <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
+        <ErrorBox code={err.code} status={err.status} onRetry={() => void load()} />
+      </div>
+    );
   }
   if (!profile) {
-    return <p className="muted">Загружаем профиль…</p>;
+    return (
+      <div className="stack">
+        <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
+        <p className="muted">Загружаем профиль…</p>
+      </div>
+    );
   }
 
   // Phone/email: show API values as-is (already masked after А5) — no local re-masking.
@@ -39,6 +50,8 @@ export function ProfileScreen() {
       : '—';
 
   return (
+    <div className="stack">
+      <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
     <section className="panel stack">
       <h2 className="heading-flush">Профиль</h2>
       <div>
@@ -58,5 +71,6 @@ export function ProfileScreen() {
         <div>{profile.email || '—'}</div>
       </div>
     </section>
+    </div>
   );
 }

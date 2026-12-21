@@ -10,6 +10,9 @@ import type {
   VisitResult,
   StudyItem,
   LabPanel,
+  HistoryList,
+  CalendarDay,
+  CalendarDateDetail,
 } from './types';
 import { clearAccessToken, getAccessToken, setAccessToken } from '../session/tokenStore';
 import {
@@ -430,13 +433,21 @@ async function request<T>(path: string, opts: RequestOpts = {}): Promise<T> {
 export async function loadRuntimeConfig(): Promise<RuntimeConfig> {
   try {
     const res = await fetch('/runtime-config.json', { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return { clinic_phone: import.meta.env.VITE_CLINIC_PHONE ?? '' };
+    if (!res.ok) return { clinic_phone: import.meta.env.VITE_CLINIC_PHONE ?? '', seasonal_ny: false };
     const data = (await res.json()) as RuntimeConfig;
-    if (data.clinic_phone) return data;
+    return {
+      clinic_phone: data.clinic_phone || import.meta.env.VITE_CLINIC_PHONE || '',
+      seasonal_ny: Boolean(data.seasonal_ny),
+    };
   } catch {
     // fall through
   }
-  return { clinic_phone: import.meta.env.VITE_CLINIC_PHONE ?? '' };
+  return { clinic_phone: import.meta.env.VITE_CLINIC_PHONE ?? '', seasonal_ny: false };
+}
+
+function asHistoryList<T>(raw: T[] | HistoryList<T> | undefined): HistoryList<T> {
+  if (Array.isArray(raw)) return { items: raw, available_years: [] };
+  return { items: raw?.items ?? [], available_years: raw?.available_years ?? [] };
 }
 
 export function requestOtp(phone: string, channel: OtpChannel = 'email'): Promise<OtpRequestResult> {
@@ -633,22 +644,39 @@ export function getAppointments(status: 'upcoming' | 'past'): Promise<Appointmen
   return request(`/api/me/appointments?status=${status}`, { auth: true });
 }
 
-export function getVisits(from: string, to: string): Promise<Appointment[]> {
-  return request(`/api/me/visits?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, {
-    auth: true,
-  });
+export async function getVisits(opts?: { year?: number | 'all'; from?: string; to?: string }): Promise<HistoryList<Appointment>> {
+  const q = new URLSearchParams();
+  if (opts?.year && opts.year !== 'all') q.set('year', String(opts.year));
+  if (opts?.from) q.set('from', opts.from);
+  if (opts?.to) q.set('to', opts.to);
+  const suffix = q.toString() ? `?${q.toString()}` : '';
+  const raw = await request<Appointment[] | HistoryList<Appointment>>(`/api/me/visits${suffix}`, { auth: true });
+  return asHistoryList(raw);
 }
 
 export function getVisitResult(planningId: number): Promise<VisitResult> {
   return request(`/api/me/visits/${planningId}/result`, { auth: true });
 }
 
-export function getStudies(): Promise<StudyItem[]> {
-  return request('/api/me/studies', { auth: true });
+export async function getStudies(year?: number | 'all'): Promise<HistoryList<StudyItem>> {
+  const suffix = year && year !== 'all' ? `?year=${year}` : '';
+  const raw = await request<StudyItem[] | HistoryList<StudyItem>>(`/api/me/studies${suffix}`, { auth: true });
+  return asHistoryList(raw);
 }
 
-export function getLabPanels(): Promise<LabPanel[]> {
-  return request('/api/me/lab-panels?days_back=0', { auth: true });
+export async function getLabPanels(year?: number | 'all'): Promise<HistoryList<LabPanel>> {
+  const q = new URLSearchParams({ days_back: '0' });
+  if (year && year !== 'all') q.set('year', String(year));
+  const raw = await request<LabPanel[] | HistoryList<LabPanel>>(`/api/me/lab-panels?${q.toString()}`, { auth: true });
+  return asHistoryList(raw);
+}
+
+export function getCalendarMonth(month: string): Promise<CalendarDay[]> {
+  return request(`/api/calendar?month=${encodeURIComponent(month)}`, { auth: true });
+}
+
+export function getCalendarDate(date: string): Promise<CalendarDateDetail> {
+  return request(`/api/calendar?date=${encodeURIComponent(date)}`, { auth: true });
 }
 
 type BinaryOpts = {

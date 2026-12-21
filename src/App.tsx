@@ -16,6 +16,7 @@ import {
 } from './api/client';
 import type { PatientCandidate, TokenPair } from './api/types';
 import { AppointmentsScreen } from './screens/AppointmentsScreen';
+import { CalendarScreen } from './screens/CalendarScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
@@ -39,7 +40,16 @@ import {
 import { clearAccessToken } from './session/tokenStore';
 import { PROFILE_CHIP_CLEARED, resolveProfileChip } from './ui/profileChip';
 
-type Tab = 'appointments' | 'history' | 'profile';
+type Tab = 'appointments' | 'history' | 'labs' | 'studies' | 'calendar' | 'profile';
+
+const CABINET_TABS: Array<[Tab, string]> = [
+  ['appointments', 'Мои записи'],
+  ['history', 'История'],
+  ['labs', 'Анализы'],
+  ['studies', 'Обследования'],
+  ['calendar', 'Календарь'],
+  ['profile', 'Профиль'],
+];
 type Phase =
   | { kind: 'boot' }
   | { kind: 'insecure' }
@@ -54,7 +64,9 @@ export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'boot' });
   const [ownsLock, setOwnsLock] = useState(false);
   const [clinicPhone, setClinicPhone] = useState('');
+  const [seasonalNy, setSeasonalNy] = useState(false);
   const [profileChip, setProfileChip] = useState('');
+  const [profileKey, setProfileKey] = useState('');
   const lockRelease = useRef<(() => void) | null>(null);
   const cabinetTab = useRef<Tab>('appointments');
 
@@ -69,6 +81,7 @@ export function App() {
     setServerSession(null);
     clearAccessSchedule();
     setProfileChip(PROFILE_CHIP_CLEARED);
+    setProfileKey('');
     showLogin();
   }, [showLogin]);
 
@@ -81,6 +94,7 @@ export function App() {
           select_label: p.select_label,
         });
         if (next !== null) setProfileChip(next);
+        if (isCurrentGeneration(gen)) setProfileKey(String(p.patient_id));
       })
       .catch(() => {
         const next = resolveProfileChip(gen, isCurrentGeneration, { ok: false });
@@ -137,6 +151,7 @@ export function App() {
     const cfg = await loadRuntimeConfig();
     if (!isCurrentGeneration(bootGen)) return;
     setClinicPhone(cfg.clinic_phone || '');
+    setSeasonalNy(Boolean(cfg.seasonal_ny));
 
     if (hasLogoutFlag() || hasLoginPendingFlag()) {
       await logoutAfterFlag();
@@ -300,10 +315,11 @@ export function App() {
   const showPatientData = phase.kind === 'cabinet' && canDisplayPatientData();
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${seasonalNy ? ' seasonal-ny' : ''}`}>
+      <div className="cabinet-chrome">
       <header className="topbar">
         <div className="brand-row">
-          <div className="brand">МедКвадрат</div>
+          <div className="brand">МедКвадрат{seasonalNy ? <span className="seasonal-mark" aria-hidden="true"> ❄</span> : null}</div>
           {showPatientData && profileChip ? (
             <span className="profile-chip" title="Активный профиль">
               {profileChip}
@@ -311,21 +327,27 @@ export function App() {
           ) : null}
         </div>
         {showPatientData ? (
-          <button type="button" className="btn ghost" onClick={() => void doLogout()}>
-            Выйти
-          </button>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                cabinetTab.current = 'appointments';
+                setPhase({ kind: 'cabinet', tab: 'appointments' });
+              }}
+            >
+              Мои записи
+            </button>
+            <button type="button" className="btn ghost" onClick={() => void doLogout()}>
+              Выйти
+            </button>
+          </div>
         ) : null}
       </header>
 
       {showPatientData ? (
         <nav className="nav" aria-label="Разделы">
-          {(
-            [
-              ['appointments', 'Мои записи'],
-              ['history', 'История'],
-              ['profile', 'Профиль'],
-            ] as const
-          ).map(([id, label]) => (
+          {CABINET_TABS.map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -340,6 +362,7 @@ export function App() {
           ))}
         </nav>
       ) : null}
+      </div>
 
       {phase.kind === 'boot' ? <p className="muted">Открываем кабинет…</p> : null}
       {phase.kind === 'checking' ? (
@@ -351,6 +374,8 @@ export function App() {
 
       {phase.kind === 'login' ? (
         <LoginScreen
+          seasonalNy={seasonalNy}
+          clinicPhone={clinicPhone}
           onTokens={(tokens) => enterCabinet(tokens)}
           onCandidates={(selectToken, candidates) =>
             setPhase({ kind: 'select', selectToken, candidates })
@@ -368,12 +393,23 @@ export function App() {
       ) : null}
 
       {showPatientData && phase.tab === 'appointments' ? (
-        <AppointmentsScreen clinicPhone={clinicPhone} />
+        <AppointmentsScreen clinicPhone={clinicPhone} seasonalNy={seasonalNy} />
       ) : null}
       {showPatientData && phase.tab === 'history' ? (
-        <HistoryScreen onGoHome={() => showCabinet('appointments')} />
+        <HistoryScreen key={`history-${profileKey}`} section="visits" profileKey={profileKey} />
       ) : null}
-      {showPatientData && phase.tab === 'profile' ? <ProfileScreen /> : null}
+      {showPatientData && phase.tab === 'labs' ? (
+        <HistoryScreen key={`labs-${profileKey}`} section="labs" profileKey={profileKey} />
+      ) : null}
+      {showPatientData && phase.tab === 'studies' ? (
+        <HistoryScreen key={`studies-${profileKey}`} section="studies" profileKey={profileKey} />
+      ) : null}
+      {showPatientData && phase.tab === 'calendar' ? (
+        <CalendarScreen key={`cal-${profileKey}`} profileKey={profileKey} seasonal={seasonalNy} />
+      ) : null}
+      {showPatientData && phase.tab === 'profile' ? (
+        <ProfileScreen seasonalNy={seasonalNy} clinicPhone={clinicPhone} />
+      ) : null}
     </div>
   );
 }

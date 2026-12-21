@@ -304,6 +304,23 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
+    if (path === '/api/calendar') {
+      const token = bearer(req);
+      if (!token) return fail(res, 401, 'UNAUTHORIZED', 'Unauthorized');
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      if (url.searchParams.get('patient_id')) return fail(res, 403, 'FORBIDDEN', 'Forbidden');
+      if (url.searchParams.get('date')) {
+        return ok(res, {
+          date: url.searchParams.get('date'),
+          appointments: [],
+          visits: [],
+          analyses: [],
+          studies: [],
+        });
+      }
+      return ok(res, []);
+    }
+
     if (path.startsWith('/api/me/')) {
       const token = bearer(req);
       if (!token) return fail(res, 401, 'UNAUTHORIZED', 'Unauthorized');
@@ -313,8 +330,15 @@ const server = http.createServer(async (req, res) => {
       const label = accessPatient.get(token) || 'A';
       if (method === 'GET' && path === '/api/me/profile') return ok(res, label === 'B' ? PROFILE_B : PROFILE_A);
       if (method === 'GET' && path === '/api/me/appointments') return ok(res, label === 'B' ? APPTS_B : APPTS_A);
-      if (method === 'GET' && path === '/api/me/visits') return ok(res, VISITS);
-      if (method === 'GET' && path === '/api/me/studies') return ok(res, []);
+      if (method === 'GET' && path === '/api/me/visits') {
+        return ok(res, { items: VISITS, available_years: [2026, 2025] });
+      }
+      if (method === 'GET' && path === '/api/me/studies') {
+        return ok(res, { items: [], available_years: [] });
+      }
+      if (method === 'GET' && path === '/api/me/lab-panels') {
+        return ok(res, { items: [], available_years: [] });
+      }
       if (method === 'GET' && path === '/api/me/visits/800010/result') {
         return ok(res, {
           planning_id: 800010,
