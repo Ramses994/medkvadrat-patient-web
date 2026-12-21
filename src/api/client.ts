@@ -4,6 +4,7 @@ import type {
   OtpChannel,
   OtpRequestResult,
   OtpVerifyResult,
+  PatientCandidate,
   Profile,
   RuntimeConfig,
   TokenPair,
@@ -656,6 +657,21 @@ export async function getVisits(opts?: { year?: number | 'all'; from?: string; t
 
 export function getVisitResult(planningId: number): Promise<VisitResult> {
   return request(`/api/me/visits/${planningId}/result`, { auth: true });
+}
+
+export function getChartResult(motconsuId: number): Promise<VisitResult> {
+  return request(`/api/me/charts/${motconsuId}/result`, { auth: true });
+}
+
+export function getLinkedCards(): Promise<PatientCandidate[]> {
+  return request('/api/auth/cards', { auth: true });
+}
+
+export function switchCard(patientId: number): Promise<TokenPair> {
+  return request('/api/auth/switch-card', {
+    auth: true,
+    body: { patient_id: patientId },
+  });
 }
 
 export async function getStudies(year?: number | 'all'): Promise<HistoryList<StudyItem>> {

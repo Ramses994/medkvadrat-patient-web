@@ -27,6 +27,7 @@ vi.mock('../api/client', () => ({
   getStudies: vi.fn(async () => ({ items: [], available_years: [] })),
   getLabPanels: vi.fn(async () => ({ items: [], available_years: [] })),
   getVisitResult: (...args: unknown[]) => getVisitResult(...args),
+  getChartResult: vi.fn(),
   fetchStudyPdf: vi.fn(),
 }));
 

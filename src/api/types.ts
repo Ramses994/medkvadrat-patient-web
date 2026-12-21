@@ -58,6 +58,7 @@ export type Doctor = {
 
 export type Appointment = {
   planning_id: number;
+  motconsu_id?: number;
   starts_at: string;
   duration_min: number;
   state: string;
@@ -98,6 +99,7 @@ export type VisitReferral = {
 
 export type VisitResult = {
   planning_id: number;
+  motconsu_id?: number;
   starts_at: string;
   arrived: boolean;
   has_protocol: boolean;

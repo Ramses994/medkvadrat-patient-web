@@ -38,6 +38,8 @@ vi.mock('../api/client', () => ({
     ],
   })),
   fetchStudyPdf: (...args: unknown[]) => fetchStudyPdf(...args),
+  getVisitResult: vi.fn(),
+  getChartResult: vi.fn(),
 }));
 
 vi.mock('./studyPdfPages', () => ({

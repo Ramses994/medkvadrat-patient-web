@@ -4,19 +4,27 @@ import {
   awaitStaleCookieClear,
   cancelLoginAttempt,
   selectPatient,
+  switchCard,
 } from '../api/client';
 import type { PatientCandidate, TokenPair } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
 
 type Props = {
-  selectToken: string;
+  selectToken?: string;
   candidates: PatientCandidate[];
   onTokens: (tokens: TokenPair) => void;
   onBack: () => void;
+  sessionSwitch?: boolean;
 };
 
-export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack }: Props) {
+export function SelectProfileScreen({
+  selectToken = '',
+  candidates,
+  onTokens,
+  onBack,
+  sessionSwitch = false,
+}: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
 
@@ -24,9 +32,14 @@ export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack 
     setErr(null);
     setBusy(true);
     try {
-      const tok = await selectPatient(selectToken, id);
+      const tok = sessionSwitch ? await switchCard(id) : await selectPatient(selectToken, id);
       onTokens(tok);
     } catch (e) {
+      if (sessionSwitch) {
+        const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
+        setErr({ code: ae.code, status: ae.status });
+        return;
+      }
       if (isStaleSessionError(e)) {
         await awaitStaleCookieClear();
         cancelLoginAttempt();
@@ -36,7 +49,6 @@ export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack 
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
       await awaitStaleCookieClear();
-      // Drop candidates after a failed select (token consumed / expired / denied).
       cancelLoginAttempt();
       onBack();
     } finally {
@@ -45,13 +57,13 @@ export function SelectProfileScreen({ selectToken, candidates, onTokens, onBack 
   }
 
   function back() {
-    cancelLoginAttempt();
+    if (!sessionSwitch) cancelLoginAttempt();
     onBack();
   }
 
   return (
     <section className="panel stack">
-      <h1 className="heading-flush">Выберите профиль</h1>
+      <h1 className="heading-flush">{sessionSwitch ? 'Сменить карту' : 'Выберите профиль'}</h1>
       <p className="muted">На этом номере несколько карточек. Выберите свою.</p>
       {candidates.map((c) => (
         <button

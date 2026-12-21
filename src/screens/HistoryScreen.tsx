@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, fetchStudyPdf, getLabPanels, getStudies, getVisitResult, getVisits } from '../api/client';
+import { ApiError, fetchStudyPdf, getChartResult, getLabPanels, getStudies, getVisitResult, getVisits } from '../api/client';
 import {
   isStudyEscape,
   isStudyOpenDisabled,
@@ -21,6 +21,8 @@ import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 import { LabPanelList } from './LabPanelList';
 import { paymentBadgeClass, serviceLines, visitReferrals, visitServices } from './visitExtrasView';
+import { visitKey } from './visitKey';
+import { useSwipeClose } from '../ui/useSwipeClose';
 
 function asHistoryList<T>(raw: T[] | HistoryList<T> | undefined): HistoryList<T> {
   if (Array.isArray(raw)) return { items: raw, available_years: [] };
@@ -41,7 +43,7 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
   const [availableYears, setAvailableYears] = useState<number[]>([]);
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [result, setResult] = useState<VisitResult | null>(null);
   const [resultErr, setResultErr] = useState<string | null>(null);
   const [resultLoading, setResultLoading] = useState(false);
@@ -59,7 +61,7 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
   const studyCloseRef = useRef<HTMLButtonElement | null>(null);
   const sourceCardRef = useRef<HTMLElement | null>(null);
   const studySourceRef = useRef<HTMLElement | null>(null);
-  const cardRefs = useRef(new Map<number, HTMLElement>());
+  const cardRefs = useRef(new Map<string, HTMLElement>());
   const studyBtnRefs = useRef(new Map<number, HTMLElement>());
   const studyGenRef = useRef(0);
   const studyAbortRef = useRef<AbortController | null>(null);
@@ -212,13 +214,20 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
 
   const openResult = useCallback(async (item: Appointment) => {
     const gen = gateRef.current.begin();
-    sourceCardRef.current = cardRefs.current.get(item.planning_id) ?? null;
-    setOpenId(item.planning_id);
+    const key = visitKey(item);
+    sourceCardRef.current = cardRefs.current.get(key) ?? null;
+    setOpenId(key);
     setResult(null);
     setResultErr(null);
     setResultLoading(true);
     try {
-      const row = await getVisitResult(item.planning_id);
+      const row =
+        item.planning_id > 0
+          ? await getVisitResult(item.planning_id)
+          : item.motconsu_id
+            ? await getChartResult(item.motconsu_id)
+            : null;
+      if (!row) throw new ApiError('NOT_FOUND', 404, false);
       if (!gateRef.current.isCurrent(gen)) return;
       setResult(row);
     } catch (e) {
@@ -231,6 +240,9 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
       }
     }
   }, []);
+
+  const resultSwipe = useSwipeClose(closeResult);
+  const studySwipe = useSwipeClose(closeStudy);
 
   if (err) {
     return <ErrorBox code={err.code} status={err.status} onRetry={() => void load(yearFilter)} />;
@@ -264,12 +276,13 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
       ) : null}
       {items.map((item) => (
         <AppointmentCard
-          key={item.planning_id}
+          key={visitKey(item)}
           item={item}
           onOpen={openResult}
           cardRef={(node) => {
-            if (node) cardRefs.current.set(item.planning_id, node);
-            else cardRefs.current.delete(item.planning_id);
+            const key = visitKey(item);
+            if (node) cardRefs.current.set(key, node);
+            else cardRefs.current.delete(key);
           }}
         />
       ))}
@@ -281,6 +294,7 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
             aria-modal="true"
             aria-label="Результат приёма"
             onClick={(e) => e.stopPropagation()}
+            {...resultSwipe}
           >
             <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">Результат приёма</h3>
@@ -440,6 +454,7 @@ export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScree
               e.preventDefault();
               closeStudy();
             }}
+            {...studySwipe}
           >
             <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">{publicStudyTitle(openStudy.title)}</h3>
