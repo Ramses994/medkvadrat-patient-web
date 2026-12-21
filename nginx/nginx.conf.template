@@ -47,6 +47,15 @@ server {
 
     # /api/me/ (incl. PDF): re-declare framing headers so parent add_header is not
     # inherited blindly. Omit X-Content-Type-Options — API owns nosniff on PDF (n=1).
+    location = /api/calendar {
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_pass ${API_UPSTREAM};
+    }
+
     location ^~ /api/me/ {
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies the patient-web image: Host with port, X-Forwarded-For replaced,
-# only /api/auth/ and /api/me/ proxied, /dashboard blocked, /healthz and runtime-config.
+# only /api/auth/, /api/me/ and /api/calendar proxied, /dashboard blocked, /healthz and runtime-config.
 set -euo pipefail
 
 IMAGE=${IMAGE:-patient-web:test}
@@ -62,11 +62,12 @@ echo "$resp" | grep -Eq '"xff"[[:space:]]*:[[:space:]]*"[^"]+"'
 
 # /api/me/ must reach the stub too.
 curl -fsS -H "Authorization: Bearer test" "http://127.0.0.1:${WEB_PORT}/api/me/profile" >/dev/null
+curl -fsS -H "Authorization: Bearer test" "http://127.0.0.1:${WEB_PORT}/api/calendar?month=2026-12" >/dev/null
 
 hits_after_allowed=$(curl -fsS "http://127.0.0.1:${STUB_PORT}/__hits" | sed -n 's/.*"hits"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p')
 allowed=$((hits_after_allowed - hits_before))
-if [ "$allowed" -lt 2 ]; then
-  echo "expected /api/auth and /api/me to hit stub, got $allowed new hits" >&2
+if [ "$allowed" -lt 3 ]; then
+  echo "expected /api/auth, /api/me and /api/calendar to hit stub, got $allowed new hits" >&2
   exit 1
 fi
 

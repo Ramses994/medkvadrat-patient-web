@@ -11,6 +11,7 @@ import {
 import type { OtpChannel, OtpVerifyResult, PatientCandidate, TokenPair } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
+import { HolidayBanner } from '../ui/HolidayBanner';
 import { createOtpLoginGate } from '../ui/otpLoginGate';
 import { otpCodeFieldOpen, otpCodeHint, showOtpEmailFallback } from '../ui/otpDelivery';
 import { formatPhoneMask, sanitizeCode, toApiPhone } from '../ui/phone';
@@ -18,11 +19,13 @@ import { formatPhoneMask, sanitizeCode, toApiPhone } from '../ui/phone';
 type Props = {
   onTokens: (tokens: TokenPair) => void;
   onCandidates: (selectToken: string, candidates: PatientCandidate[]) => void;
+  seasonalNy?: boolean;
+  clinicPhone?: string;
 };
 
 const RESEND_SEC = 60;
 
-export function LoginScreen({ onTokens, onCandidates }: Props) {
+export function LoginScreen({ onTokens, onCandidates, seasonalNy = false, clinicPhone = '' }: Props) {
   const [phone, setPhone] = useState('+7');
   const [channel, setChannel] = useState<OtpChannel>('max');
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -158,6 +161,8 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
   }
 
   return (
+    <>
+      <HolidayBanner enabled={seasonalNy} clinicPhone={clinicPhone} />
     <section className="panel stack">
       <h1 className="heading-flush">Вход</h1>
       <p className="muted">Введите номер телефона из карточки клиники.</p>
@@ -288,5 +293,6 @@ export function LoginScreen({ onTokens, onCandidates }: Props) {
         </button>
       ) : null}
     </section>
+    </>
   );
 }

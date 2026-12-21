@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HistoryScreen } from './HistoryScreen';
 
 const getVisitResult = vi.fn();
-const scrollIntoView = vi.fn();
 
 vi.mock('../api/client', () => ({
   ApiError: class ApiError extends Error {
@@ -12,18 +11,21 @@ vi.mock('../api/client', () => ({
     readonly status = 500;
     readonly retryable = false;
   },
-  getVisits: vi.fn(async () => [
-    {
-      planning_id: 55,
-      starts_at: '2026-09-02 11:00',
-      state: 'done',
-      is_waitlist: false,
-      doctor: { name: 'Врач' },
-      exam_name: 'Дерматолог',
-    },
-  ]),
-  getStudies: vi.fn(async () => []),
-  getLabPanels: vi.fn(async () => []),
+  getVisits: vi.fn(async () => ({
+    available_years: [2026, 2024],
+    items: [
+      {
+        planning_id: 55,
+        starts_at: '2026-09-02 11:00',
+        state: 'done',
+        is_waitlist: false,
+        doctor: { name: 'Врач' },
+        exam_name: 'Дерматолог',
+      },
+    ],
+  })),
+  getStudies: vi.fn(async () => ({ items: [], available_years: [] })),
+  getLabPanels: vi.fn(async () => ({ items: [], available_years: [] })),
   getVisitResult: (...args: unknown[]) => getVisitResult(...args),
   fetchStudyPdf: vi.fn(),
 }));
@@ -36,11 +38,9 @@ describe('History visit extras and jump links', () => {
 
   beforeEach(() => {
     getVisitResult.mockReset();
-    scrollIntoView.mockReset();
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
-    Element.prototype.scrollIntoView = scrollIntoView;
   });
 
   afterEach(() => {
@@ -52,24 +52,21 @@ describe('History visit extras and jump links', () => {
 
   async function renderHistory(): Promise<void> {
     await act(async () => {
-      root.render(<HistoryScreen />);
+      root.render(<HistoryScreen section="visits" />);
     });
     await act(async () => {
       await Promise.resolve();
     });
   }
 
-  it('renders jump links and scrolls to labs', async () => {
+  it('shows year chips and has no duplicate Мои записи button', async () => {
     await renderHistory();
-    const jump = host.querySelector('[data-jump="history-labs"]') as HTMLButtonElement | null;
-    expect(jump?.textContent).toBe('Анализы');
+    expect(host.textContent).toContain('Все годы');
+    expect(host.textContent).toContain('2026');
+    expect(host.textContent).toContain('2024');
+    const homeButtons = [...host.querySelectorAll('button')].filter((node) => node.textContent === 'Мои записи');
+    expect(homeButtons).toHaveLength(0);
     expect(host.querySelector('#history-visits')).not.toBeNull();
-    expect(host.querySelector('#history-studies')).not.toBeNull();
-    await act(async () => {
-      jump?.click();
-    });
-    expect(scrollIntoView).toHaveBeenCalled();
-    expect(document.activeElement?.id).toBe('history-labs');
   });
 
   it('keeps Close sticky and shows services with payment plus referrals', async () => {

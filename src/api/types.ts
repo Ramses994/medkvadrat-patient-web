@@ -156,4 +156,24 @@ export type LabPanel = {
 
 export type RuntimeConfig = {
   clinic_phone: string;
+  seasonal_ny?: boolean;
+};
+
+export type HistoryList<T> = {
+  items: T[];
+  available_years: number[];
+};
+
+export type CalendarDay = {
+  date: string;
+  types: Array<'appointment' | 'visit' | 'analysis' | 'study'>;
+  count: number;
+};
+
+export type CalendarDateDetail = {
+  date: string;
+  appointments: Appointment[];
+  visits: Appointment[];
+  analyses: LabPanel[];
+  studies: StudyItem[];
 };

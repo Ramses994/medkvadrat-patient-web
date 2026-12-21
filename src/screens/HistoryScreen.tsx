@@ -10,7 +10,8 @@ import {
   publicStudyTitle,
   publicStudyUnavailableHint,
 } from './studyView';
-import type { Appointment, LabPanel, StudyItem, VisitResult } from '../api/types';
+import type { Appointment, HistoryList, LabPanel, StudyItem, VisitResult } from '../api/types';
+import { YearFilter } from '../ui/YearFilter';
 import { isStaleSessionError } from '../session/sessionGate';
 import { AppointmentCard } from '../ui/AppointmentCard';
 import { ErrorBox } from '../ui/ErrorBox';
@@ -19,39 +20,25 @@ import { StudyPdfPages } from './studyPdfPages';
 import { createVisitResultGate } from './visitResultGate';
 import { protocolBlocks, protocolEmptyMessage } from './protocolView';
 import { LabPanelList } from './LabPanelList';
-import { HISTORY_SECTIONS, scrollToHistorySection, type HistorySectionId } from './historyNav';
 import { paymentBadgeClass, serviceLines, visitReferrals, visitServices } from './visitExtrasView';
 
-function moscowToday(): Date {
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Moscow',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  const [y, m, d] = fmt.format(new Date()).split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d));
+function asHistoryList<T>(raw: T[] | HistoryList<T> | undefined): HistoryList<T> {
+  if (Array.isArray(raw)) return { items: raw, available_years: [] };
+  return { items: raw?.items ?? [], available_years: raw?.available_years ?? [] };
 }
 
-function ymd(d: Date): string {
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-function addYears(d: Date, years: number): Date {
-  const n = new Date(d.getTime());
-  n.setUTCFullYear(n.getUTCFullYear() + years);
-  return n;
+function mergeYears(a: number[], b: number[]): number[] {
+  return [...new Set([...a, ...b])].sort((x, y) => y - x);
 }
 
 type HistoryScreenProps = {
-  onGoHome?: () => void;
+  section?: 'visits' | 'labs' | 'studies' | 'all';
+  profileKey?: string;
 };
 
-export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
-  const [years, setYears] = useState(1);
+export function HistoryScreen({ section = 'all', profileKey = '' }: HistoryScreenProps) {
+  const [yearFilter, setYearFilter] = useState<number | 'all'>('all');
+  const [availableYears, setAvailableYears] = useState<number[]>([]);
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [err, setErr] = useState<{ code?: string; status?: number } | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -74,43 +61,65 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
   const studySourceRef = useRef<HTMLElement | null>(null);
   const cardRefs = useRef(new Map<number, HTMLElement>());
   const studyBtnRefs = useRef(new Map<number, HTMLElement>());
-  const sectionRefs = useRef(new Map<HistorySectionId, HTMLElement>());
   const studyGenRef = useRef(0);
   const studyAbortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(async (span: number) => {
+  const load = useCallback(async (year: number | 'all') => {
     setErr(null);
-    const to = moscowToday();
-    const from = addYears(to, -span);
     try {
-      const rows = await getVisits(ymd(from), ymd(to));
-      setItems(rows);
-      try {
-        setStudies(await getStudies());
-        setStudyErr(false);
-      } catch (studyError) {
-        if (isStaleSessionError(studyError)) return;
-        setStudies([]);
-        setStudyErr(true);
+      if (section === 'visits' || section === 'all') {
+        const pack = asHistoryList(await getVisits({ year }));
+        setItems(pack.items);
+        setAvailableYears(pack.available_years);
+      } else {
+        setItems([]);
       }
-      try {
-        setLabs(await getLabPanels());
-        setLabErr(false);
-      } catch (labError) {
-        if (isStaleSessionError(labError)) return;
-        setLabs([]);
-        setLabErr(true);
+      if (section === 'studies' || section === 'all') {
+        try {
+          const pack = asHistoryList(await getStudies(year));
+          setStudies(pack.items);
+          if (section === 'studies' || section === 'all') {
+            setAvailableYears((prev) => (section === 'all' ? mergeYears(prev, pack.available_years) : pack.available_years));
+          }
+          setStudyErr(false);
+        } catch (studyError) {
+          if (isStaleSessionError(studyError)) return;
+          setStudies([]);
+          setStudyErr(true);
+        }
+      }
+      if (section === 'labs' || section === 'all') {
+        try {
+          const pack = asHistoryList(await getLabPanels(year));
+          setLabs(pack.items);
+          if (section === 'labs') setAvailableYears(pack.available_years);
+          if (section === 'all') setAvailableYears((prev) => mergeYears(prev, pack.available_years));
+          setLabErr(false);
+        } catch (labError) {
+          if (isStaleSessionError(labError)) return;
+          setLabs([]);
+          setLabErr(true);
+        }
       }
     } catch (e) {
       if (isStaleSessionError(e)) return;
       const ae = e instanceof ApiError ? e : new ApiError('NETWORK', 0, true);
       setErr({ code: ae.code, status: ae.status });
     }
-  }, []);
+  }, [section]);
 
   useEffect(() => {
-    void load(years);
-  }, [load, years]);
+    setYearFilter('all');
+    setItems(null);
+    setStudies(null);
+    setLabs(null);
+    setOpenId(null);
+    setOpenStudy(null);
+  }, [profileKey]);
+
+  useEffect(() => {
+    void load(yearFilter);
+  }, [load, yearFilter, profileKey]);
 
   useEffect(() => {
     const gate = gateRef.current;
@@ -223,12 +232,8 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
     }
   }, []);
 
-  const jumpTo = useCallback((id: HistorySectionId) => {
-    scrollToHistorySection(sectionRefs.current.get(id) ?? null);
-  }, []);
-
   if (err) {
-    return <ErrorBox code={err.code} status={err.status} onRetry={() => void load(years)} />;
+    return <ErrorBox code={err.code} status={err.status} onRetry={() => void load(yearFilter)} />;
   }
   if (!items) {
     return <p className="muted">Загружаем историю…</p>;
@@ -237,41 +242,26 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
   const services = visitServices(result);
   const referrals = visitReferrals(result);
 
+  const showVisits = section === 'visits' || section === 'all';
+  const showLabs = section === 'labs' || section === 'all';
+  const showStudies = section === 'studies' || section === 'all';
+
   return (
     <section className="stack">
-      <div className="row-between history-top-actions">
-        <nav className="history-jump" aria-label="Разделы истории">
-          {HISTORY_SECTIONS.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              className="btn ghost"
-              data-jump={section.id}
-              onClick={() => jumpTo(section.id)}
-            >
-              {section.label}
-            </button>
-          ))}
-        </nav>
-        {onGoHome ? (
-          <button type="button" className="btn ghost" onClick={onGoHome}>
-            Мои записи
-          </button>
-        ) : null}
-      </div>
+      {showVisits || showStudies || showLabs ? (
+        <YearFilter years={availableYears} value={yearFilter} onChange={setYearFilter} />
+      ) : null}
 
-      <h2
-        id="history-visits"
-        className="heading-flush history-section"
-        tabIndex={-1}
-        ref={(node) => {
-          if (node) sectionRefs.current.set('history-visits', node);
-          else sectionRefs.current.delete('history-visits');
-        }}
-      >
+      {showVisits ? (
+        <>
+      <h2 id="history-visits" className="heading-flush history-section">
         История
       </h2>
-      {items.length === 0 ? <p className="muted">Посещений за выбранный период нет</p> : null}
+      {items.length === 0 ? (
+        <p className="muted">
+          {yearFilter === 'all' ? 'Посещений пока нет' : 'Посещений за выбранный год нет'}
+        </p>
+      ) : null}
       {items.map((item) => (
         <AppointmentCard
           key={item.planning_id}
@@ -283,16 +273,6 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
           }}
         />
       ))}
-      {years < 3 ? (
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setYears((y) => Math.min(3, y + 1))}
-        >
-          Показать ещё год
-        </button>
-      ) : null}
-
       {openId !== null ? (
         <div className="modal-backdrop" role="presentation" onClick={closeResult}>
           <div
@@ -380,50 +360,37 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
           </div>
         </div>
       ) : null}
+        </>
+      ) : null}
 
-      <h3
-        id="history-labs"
-        className="heading-flush history-section"
-        tabIndex={-1}
-        ref={(node) => {
-          if (node) sectionRefs.current.set('history-labs', node);
-          else sectionRefs.current.delete('history-labs');
-        }}
-      >
+      {showLabs ? (
+        <>
+      <h3 id="history-labs" className="heading-flush history-section">
         Анализы
       </h3>
       {labErr ? <p className="muted">Список анализов сейчас недоступен.</p> : null}
-      {labs && labs.length === 0 && !labErr ? <p className="muted">Анализов в карте пока нет.</p> : null}
+      {labs && labs.length === 0 && !labErr ? (
+        <p className="muted">{yearFilter === 'all' ? 'Анализов в карте пока нет.' : 'Анализов за выбранный год нет.'}</p>
+      ) : null}
       {labs && labs.length > 0 ? <LabPanelList panels={labs} /> : null}
+        </>
+      ) : null}
 
-      <div className="row-between history-section-head">
-        <h3
-          id="history-studies"
-          className="heading-flush history-section"
-          tabIndex={-1}
-          ref={(node) => {
-            if (node) sectionRefs.current.set('history-studies', node);
-            else sectionRefs.current.delete('history-studies');
-          }}
-        >
-          Обследования
-        </h3>
-        {onGoHome ? (
-          <button type="button" className="btn ghost" onClick={onGoHome}>
-            Мои записи
-          </button>
-        ) : null}
-      </div>
+      {showStudies ? (
+        <>
+      <h3 id="history-studies" className="heading-flush history-section">
+        Обследования
+      </h3>
       {studyErr ? (
         <div className="stack">
           <p className="muted">Список обследований сейчас недоступен.</p>
-          <button type="button" className="btn ghost" onClick={() => void load(years)}>
+          <button type="button" className="btn ghost" onClick={() => void load(yearFilter)}>
             Повторить
           </button>
         </div>
       ) : null}
       {studies && studies.length === 0 && !studyErr ? (
-        <p className="muted">PDF-вложений обследований нет.</p>
+        <p className="muted">{yearFilter === 'all' ? 'PDF-вложений обследований нет.' : 'Обследований за выбранный год нет.'}</p>
       ) : null}
       {studies?.map((item) => {
         const openDisabled = isStudyOpenDisabled(item.availability);
@@ -456,6 +423,8 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
           </div>
         );
       })}
+        </>
+      ) : null}
 
       {openStudy !== null ? (
         <div className="modal-backdrop" role="presentation">
@@ -475,18 +444,6 @@ export function HistoryScreen({ onGoHome }: HistoryScreenProps) {
             <div className="modal-sticky-header row-between">
               <h3 className="heading-flush">{publicStudyTitle(openStudy.title)}</h3>
               <div className="modal-header-actions">
-                {onGoHome ? (
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    onClick={() => {
-                      closeStudy();
-                      onGoHome();
-                    }}
-                  >
-                    Мои записи
-                  </button>
-                ) : null}
                 <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
                   Закрыть
                 </button>

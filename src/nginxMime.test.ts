@@ -9,4 +9,9 @@ describe('nginx mjs mime', () => {
     expect(conf).toContain("worker-src 'self'");
     expect(conf).toContain("connect-src 'self'");
   });
+
+  it('proxies the session calendar path and still blocks other /api routes', () => {
+    expect(conf).toContain('location = /api/calendar');
+    expect(conf).toContain('location ^~ /api/ {');
+  });
 });

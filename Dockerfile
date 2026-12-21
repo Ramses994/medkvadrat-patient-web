@@ -18,12 +18,13 @@ COPY docker-entrypoint.sh /docker-entrypoint.d/40-patient-web.sh
 RUN sed -i 's/\r$//' /docker-entrypoint.d/40-patient-web.sh /etc/nginx/templates/default.conf.template \
   && chmod +x /docker-entrypoint.d/40-patient-web.sh
 COPY --from=build /app/dist /usr/share/nginx/html
-# Placeholder overwritten at container start from CLINIC_PHONE.
-RUN printf '%s\n' '{"clinic_phone":""}' > /usr/share/nginx/html/runtime-config.json \
+# Placeholder overwritten at container start from CLINIC_PHONE / SEASONAL_NY.
+RUN printf '%s\n' '{"clinic_phone":"","seasonal_ny":true}' > /usr/share/nginx/html/runtime-config.json \
   && chown -R nginx:nginx /usr/share/nginx/html
 USER nginx
 ENV API_UPSTREAM=http://127.0.0.1:8080 \
     CLINIC_PHONE= \
+    SEASONAL_NY=true \
     NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx/conf.d
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
