@@ -42,6 +42,9 @@ import {
   trackLogoutNetwork,
   waitForLogoutSettled,
 } from '../session/sessionGate';
+import { CACHE_TTL, cachedRead, clearResourceCache, setCachePatient } from './resourceCache';
+
+export { clearResourceCache, setCachePatient };
 
 export class ApiError extends Error {
   readonly code: string;
@@ -216,6 +219,7 @@ export function configureSessionHooks(hooks: {
 export function resetSharedRefresh(): void {
   refreshInFlight = null;
   refreshSessionInFlight = null;
+  clearResourceCache();
 }
 
 /** Test helper: drop in-flight login completion/abort bookkeeping between cases. */
@@ -638,7 +642,7 @@ export async function logoutAfterFlag(): Promise<'ok' | 'network'> {
 }
 
 export function getProfile(): Promise<Profile> {
-  return request('/api/me/profile', { auth: true });
+  return cachedRead('profile', '', CACHE_TTL.profile, () => request('/api/me/profile', { auth: true }));
 }
 
 export function getAppointments(status: 'upcoming' | 'past'): Promise<Appointment[]> {
@@ -651,7 +655,9 @@ export async function getVisits(opts?: { year?: number | 'all'; from?: string; t
   if (opts?.from) q.set('from', opts.from);
   if (opts?.to) q.set('to', opts.to);
   const suffix = q.toString() ? `?${q.toString()}` : '';
-  const raw = await request<Appointment[] | HistoryList<Appointment>>(`/api/me/visits${suffix}`, { auth: true });
+  const raw = await cachedRead('history', suffix, CACHE_TTL.history, () =>
+    request<Appointment[] | HistoryList<Appointment>>(`/api/me/visits${suffix}`, { auth: true }),
+  );
   return asHistoryList(raw);
 }
 
@@ -664,7 +670,7 @@ export function getChartResult(motconsuId: number): Promise<VisitResult> {
 }
 
 export function getLinkedCards(): Promise<PatientCandidate[]> {
-  return request('/api/auth/cards', { auth: true });
+  return cachedRead('cards', '', CACHE_TTL.profile, () => request('/api/auth/cards', { auth: true }));
 }
 
 export function switchCard(patientId: number): Promise<TokenPair> {
@@ -676,23 +682,31 @@ export function switchCard(patientId: number): Promise<TokenPair> {
 
 export async function getStudies(year?: number | 'all'): Promise<HistoryList<StudyItem>> {
   const suffix = year && year !== 'all' ? `?year=${year}` : '';
-  const raw = await request<StudyItem[] | HistoryList<StudyItem>>(`/api/me/studies${suffix}`, { auth: true });
+  const raw = await cachedRead('studies', suffix, CACHE_TTL.studies, () =>
+    request<StudyItem[] | HistoryList<StudyItem>>(`/api/me/studies${suffix}`, { auth: true }),
+  );
   return asHistoryList(raw);
 }
 
 export async function getLabPanels(year?: number | 'all'): Promise<HistoryList<LabPanel>> {
   const q = new URLSearchParams({ days_back: '0' });
   if (year && year !== 'all') q.set('year', String(year));
-  const raw = await request<LabPanel[] | HistoryList<LabPanel>>(`/api/me/lab-panels?${q.toString()}`, { auth: true });
+  const raw = await cachedRead('labs', q.toString(), CACHE_TTL.labs, () =>
+    request<LabPanel[] | HistoryList<LabPanel>>(`/api/me/lab-panels?${q.toString()}`, { auth: true }),
+  );
   return asHistoryList(raw);
 }
 
 export function getCalendarMonth(month: string): Promise<CalendarDay[]> {
-  return request(`/api/calendar?month=${encodeURIComponent(month)}`, { auth: true });
+  return cachedRead('calendar-month', month, CACHE_TTL.month, () =>
+    request(`/api/calendar?month=${encodeURIComponent(month)}`, { auth: true }),
+  );
 }
 
 export function getCalendarDate(date: string): Promise<CalendarDateDetail> {
-  return request(`/api/calendar?date=${encodeURIComponent(date)}`, { auth: true });
+  return cachedRead('calendar-day', date, CACHE_TTL.day, () =>
+    request(`/api/calendar?date=${encodeURIComponent(date)}`, { auth: true }),
+  );
 }
 
 type BinaryOpts = {

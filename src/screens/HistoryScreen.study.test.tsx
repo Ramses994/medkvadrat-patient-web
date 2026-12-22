@@ -111,30 +111,30 @@ describe('History study viewer', () => {
     await act(async () => {
       button?.click();
     });
-    const dialog = host.querySelector('.study-view');
+    const dialog = document.body.querySelector('.study-view');
     expect(dialog).not.toBeNull();
-    expect(host.querySelector('iframe')).toBeNull();
-    expect(host.querySelector('.study-pages')?.getAttribute('data-bytes')).not.toBe('0');
+    expect(document.body.querySelector('iframe')).toBeNull();
+    expect(document.body.querySelector('.study-pages')?.getAttribute('data-bytes')).not.toBe('0');
     expect(URL.createObjectURL).not.toHaveBeenCalled();
-    expect(host.textContent).not.toContain('Скачать');
+    expect(document.body.textContent).not.toContain('Скачать');
     const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     dialog?.dispatchEvent(menu);
     expect(menu.defaultPrevented).toBe(true);
-    const modalHome = [...host.querySelectorAll('.study-view button')].find(
+    const modalHome = [...document.body.querySelectorAll('.study-view button')].find(
       (node): node is HTMLButtonElement => node instanceof HTMLButtonElement && node.textContent === 'Мои записи',
     );
     expect(modalHome).toBeUndefined();
-    const closeBtn = [...host.querySelectorAll('.study-view button')].find(
+    const closeBtn = [...document.body.querySelectorAll('.study-view button')].find(
       (node): node is HTMLButtonElement => node instanceof HTMLButtonElement && node.textContent === 'Закрыть',
     );
     await act(async () => {
       closeBtn?.click();
     });
-    expect(host.querySelector('.study-view')).toBeNull();
+    expect(document.body.querySelector('.study-view')).toBeNull();
     await act(async () => {
       button?.click();
     });
-    const reopened = host.querySelector('.study-view');
+    const reopened = document.body.querySelector('.study-view');
     expect(reopened).not.toBeNull();
     const pages = reopened?.querySelector('.study-pages') as HTMLElement | null;
     pages?.focus();
@@ -144,7 +144,7 @@ describe('History study viewer', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(host.querySelector('.study-view')).toBeNull();
+    expect(document.body.querySelector('.study-view')).toBeNull();
     expect(document.activeElement).toBe(button);
   });
 
@@ -167,7 +167,7 @@ describe('History study viewer', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(host.querySelector('.study-pages')?.getAttribute('data-bytes')).not.toBe('0');
+    expect(document.body.querySelector('.study-pages')?.getAttribute('data-bytes')).not.toBe('0');
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     await act(async () => {
       root.unmount();

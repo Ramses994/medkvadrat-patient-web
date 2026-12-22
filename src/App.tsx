@@ -4,8 +4,10 @@ import {
   canDisplayPatientData,
   clearAccessSchedule,
   configureSessionHooks,
+  clearResourceCache,
   getLinkedCards,
   getProfile,
+  setCachePatient,
   isDisplayExpired,
   loadRuntimeConfig,
   logoutAfterFlag,
@@ -72,6 +74,7 @@ export function App() {
   const [canSwitchCard, setCanSwitchCard] = useState(false);
   const lockRelease = useRef<(() => void) | null>(null);
   const cabinetTab = useRef<Tab>('appointments');
+  const [mountedTabs, setMountedTabs] = useState<Partial<Record<Tab, boolean>>>({ appointments: true });
 
   const showLogin = useCallback(() => {
     setPhase({ kind: 'login' });
@@ -86,31 +89,33 @@ export function App() {
     setProfileChip(PROFILE_CHIP_CLEARED);
     setProfileKey('');
     setCanSwitchCard(false);
+    clearResourceCache();
+    setMountedTabs({ appointments: true });
     showLogin();
   }, [showLogin]);
 
   const loadProfileChip = useCallback(() => {
     const gen = getGeneration();
-    void getProfile()
-      .then((p) => {
+    void Promise.allSettled([getProfile(), getLinkedCards()]).then(([profileResult, cardsResult]) => {
+      if (profileResult.status === 'fulfilled') {
+        const p = profileResult.value;
         const next = resolveProfileChip(gen, isCurrentGeneration, {
           ok: true,
           select_label: p.select_label,
         });
         if (next !== null) setProfileChip(next);
-        if (isCurrentGeneration(gen)) setProfileKey(String(p.patient_id));
-        void getLinkedCards()
-          .then((cards) => {
-            if (isCurrentGeneration(gen)) setCanSwitchCard(cards.length > 1);
-          })
-          .catch(() => {
-            if (isCurrentGeneration(gen)) setCanSwitchCard(false);
-          });
-      })
-      .catch(() => {
+        if (isCurrentGeneration(gen)) {
+          setCachePatient(String(p.patient_id));
+          setProfileKey(String(p.patient_id));
+        }
+      } else {
         const next = resolveProfileChip(gen, isCurrentGeneration, { ok: false });
         if (next !== null) setProfileChip(next);
-      });
+      }
+      if (!isCurrentGeneration(gen)) return;
+      if (cardsResult.status === 'fulfilled') setCanSwitchCard(cardsResult.value.length > 1);
+      else setCanSwitchCard(false);
+    });
   }, []);
 
   const doLogout = useCallback(async () => {
@@ -242,6 +247,11 @@ export function App() {
     };
   }, [bootCabinet, releaseLock]);
 
+  useEffect(() => {
+    if (phase.kind !== 'cabinet') return;
+    setMountedTabs((prev) => (prev[phase.tab] ? prev : { ...prev, [phase.tab]: true }));
+  }, [phase]);
+
   const idleActive = ownsLock && shouldWatchIdle(phase.kind);
   useEffect(() => {
     if (!idleActive) return;
@@ -344,6 +354,7 @@ export function App() {
                 type="button"
                 className="btn ghost"
                 onClick={() => {
+                  clearResourceCache();
                   void getLinkedCards()
                     .then((cards) => {
                       if (cards.length > 1) setPhase({ kind: 'switch', candidates: cards });
@@ -370,6 +381,7 @@ export function App() {
               className={phase.kind === 'cabinet' && phase.tab === id ? 'active' : ''}
               onClick={() => {
                 cabinetTab.current = id;
+                setMountedTabs((prev) => ({ ...prev, [id]: true }));
                 setPhase({ kind: 'cabinet', tab: id });
               }}
             >
@@ -417,23 +429,35 @@ export function App() {
         />
       ) : null}
 
-      {showPatientData && phase.tab === 'appointments' ? (
-        <AppointmentsScreen clinicPhone={clinicPhone} seasonalNy={seasonalNy} />
+      {showPatientData && mountedTabs.appointments ? (
+        <div hidden={phase.tab !== 'appointments'}>
+          <AppointmentsScreen clinicPhone={clinicPhone} seasonalNy={seasonalNy} />
+        </div>
       ) : null}
-      {showPatientData && phase.tab === 'history' ? (
-        <HistoryScreen key={`history-${profileKey}`} section="visits" profileKey={profileKey} />
+      {showPatientData && mountedTabs.history ? (
+        <div hidden={phase.tab !== 'history'}>
+          <HistoryScreen key={`history-${profileKey}`} section="visits" profileKey={profileKey} />
+        </div>
       ) : null}
-      {showPatientData && phase.tab === 'labs' ? (
-        <HistoryScreen key={`labs-${profileKey}`} section="labs" profileKey={profileKey} />
+      {showPatientData && mountedTabs.labs ? (
+        <div hidden={phase.tab !== 'labs'}>
+          <HistoryScreen key={`labs-${profileKey}`} section="labs" profileKey={profileKey} />
+        </div>
       ) : null}
-      {showPatientData && phase.tab === 'studies' ? (
-        <HistoryScreen key={`studies-${profileKey}`} section="studies" profileKey={profileKey} />
+      {showPatientData && mountedTabs.studies ? (
+        <div hidden={phase.tab !== 'studies'}>
+          <HistoryScreen key={`studies-${profileKey}`} section="studies" profileKey={profileKey} />
+        </div>
       ) : null}
-      {showPatientData && phase.tab === 'calendar' ? (
-        <CalendarScreen key={`cal-${profileKey}`} profileKey={profileKey} seasonal={seasonalNy} />
+      {showPatientData && mountedTabs.calendar ? (
+        <div hidden={phase.tab !== 'calendar'}>
+          <CalendarScreen key={`cal-${profileKey}`} profileKey={profileKey} seasonal={seasonalNy} />
+        </div>
       ) : null}
-      {showPatientData && phase.tab === 'profile' ? (
-        <ProfileScreen seasonalNy={seasonalNy} clinicPhone={clinicPhone} />
+      {showPatientData && mountedTabs.profile ? (
+        <div hidden={phase.tab !== 'profile'}>
+          <ProfileScreen seasonalNy={seasonalNy} clinicPhone={clinicPhone} />
+        </div>
       ) : null}
     </div>
   );

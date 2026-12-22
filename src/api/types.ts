@@ -95,6 +95,7 @@ export type VisitReferral = {
   status_label: string;
   created_at?: string;
   ready_at?: string;
+  result_text?: string;
 };
 
 export type VisitResult = {

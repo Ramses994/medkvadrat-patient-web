@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, getCalendarDate, getCalendarMonth, getChartResult, getVisitResult, fetchStudyPdf } from '../api/client';
 import type { CalendarDateDetail, CalendarDay, StudyItem, VisitResult } from '../api/types';
 import { isStaleSessionError } from '../session/sessionGate';
 import { ErrorBox } from '../ui/ErrorBox';
 import { isHolidayDate } from '../ui/holidayDates';
 import { AppointmentCard } from '../ui/AppointmentCard';
-import { formatAppointmentWhen } from '../ui/datetime';
-import { publicStudyDescription, publicStudyDateLabel, isStudyOpenDisabled } from './studyView';
+import { publicStudyDescription, publicStudyDateLabel, isStudyOpenDisabled, publicStudyTitle, preventStudyContextMenu } from './studyView';
 import { StudyPdfPages } from './studyPdfPages';
 import { LabPanelList } from './LabPanelList';
 import { visitKey } from './visitKey';
 import { useSwipeClose } from '../ui/useSwipeClose';
+import { ModalLayer } from '../ui/ModalLayer';
+import { VisitResultDialog } from './VisitResultDialog';
 
 type Props = {
   profileKey?: string;
@@ -47,9 +48,17 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
   const [result, setResult] = useState<VisitResult | null>(null);
   const [openStudy, setOpenStudy] = useState<StudyItem | null>(null);
   const [studyData, setStudyData] = useState<Uint8Array | null>(null);
+  const [resultLoading, setResultLoading] = useState(false);
+  const [resultErr, setResultErr] = useState<string | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const studyCloseRef = useRef<HTMLButtonElement | null>(null);
 
   const monthKey = ym(cursor);
-  const closeResult = () => setResult(null);
+  const closeResult = () => {
+    setResult(null);
+    setResultLoading(false);
+    setResultErr(null);
+  };
   const closeStudy = () => {
     setOpenStudy(null);
     setStudyData(null);
@@ -163,11 +172,11 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
           />
         </label>
       </div>
-      <div className="calendar-legend muted">
-        <span>запись</span>
-        <span>приём</span>
-        <span>анализы</span>
-        <span>обследование</span>
+      <div className="calendar-legend" aria-label="Легенда календаря">
+        <span><i className="dot appt" aria-hidden="true" /> запись</span>
+        <span><i className="dot visit" aria-hidden="true" /> приём</span>
+        <span><i className="dot lab" aria-hidden="true" /> анализы</span>
+        <span><i className="dot study" aria-hidden="true" /> обследование</span>
       </div>
       <div className="calendar-grid" role="grid" aria-label="Календарь событий">
         {WEEKDAYS.map((w) => (
@@ -213,11 +222,17 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
               key={`v-${visitKey(item)}`}
               item={item}
               onOpen={async () => {
+                setResult(null);
+                setResultErr(null);
+                setResultLoading(true);
                 try {
                   if (item.planning_id > 0) setResult(await getVisitResult(item.planning_id));
                   else if (item.motconsu_id) setResult(await getChartResult(item.motconsu_id));
+                  else setResultErr('Не удалось загрузить результат приёма. Попробуйте позже.');
                 } catch {
-                  setResult(null);
+                  setResultErr('Не удалось загрузить результат приёма. Попробуйте позже.');
+                } finally {
+                  setResultLoading(false);
                 }
               }}
             />
@@ -250,38 +265,35 @@ export function CalendarScreen({ profileKey = '', seasonal = false }: Props) {
           ))}
         </div>
       ) : null}
-      {result ? (
-        <div className="panel stack" {...resultSwipe}>
-          <div className="row-between">
-            <h3 className="heading-flush">Результат приёма</h3>
-            <button type="button" className="btn" onClick={closeResult}>
+      {result || resultLoading || resultErr ? (
+        <VisitResultDialog
+          result={result}
+          loading={resultLoading}
+          error={resultErr}
+          closeRef={closeBtnRef}
+          onClose={closeResult}
+          swipeProps={resultSwipe}
+        />
+      ) : null}
+      {openStudy && studyData ? (
+        <ModalLayer
+          label={publicStudyTitle(openStudy.title)}
+          onClose={closeStudy}
+          closeRef={studyCloseRef}
+          className="stack study-view"
+          onContextMenu={preventStudyContextMenu}
+          swipeProps={studySwipe}
+        >
+          <div className="modal-sticky-header row-between">
+            <h3 className="heading-flush">{publicStudyDescription(openStudy)}</h3>
+            <button type="button" className="btn" ref={studyCloseRef} onClick={closeStudy}>
               Закрыть
             </button>
           </div>
-          <div>{formatAppointmentWhen(result.starts_at)}</div>
-          {result.summary_text ? <p>{result.summary_text}</p> : <p className="muted">{result.empty_message}</p>}
-        </div>
-      ) : null}
-      {openStudy && studyData ? (
-        <div className="modal-backdrop" role="presentation">
-          <div
-            className="modal-panel stack study-view"
-            role="dialog"
-            aria-modal="true"
-            onContextMenu={(e) => e.preventDefault()}
-            {...studySwipe}
-          >
-            <div className="modal-sticky-header row-between">
-              <h3 className="heading-flush">{publicStudyDescription(openStudy)}</h3>
-              <button type="button" className="btn" onClick={closeStudy}>
-                Закрыть
-              </button>
-            </div>
-            <div className="modal-body">
-              <StudyPdfPages data={studyData} />
-            </div>
+          <div className="modal-body">
+            <StudyPdfPages data={studyData} />
           </div>
-        </div>
+        </ModalLayer>
       ) : null}
     </section>
   );
