@@ -120,15 +120,15 @@ describe('History visit extras and jump links', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    const dialog = host.querySelector('[aria-label="Результат приёма"]');
+    const dialog = document.body.querySelector('[aria-label="Результат приёма"]');
     expect(dialog?.querySelector('.modal-sticky-header')).not.toBeNull();
     expect(dialog?.querySelector('.modal-body')).not.toBeNull();
-    expect(host.textContent).toContain('Криодеструкция бородавки');
-    expect(host.textContent).toContain('Оплачено');
-    expect(host.textContent).toContain('Не оплачено');
-    expect(host.textContent).toContain('ОАК');
-    expect(host.textContent).toContain('Создано');
-    const close = [...host.querySelectorAll('button')].find((node) => node.textContent === 'Закрыть');
+    expect(document.body.textContent).toContain('Криодеструкция бородавки');
+    expect(document.body.textContent).toContain('Оплачено');
+    expect(document.body.textContent).toContain('Не оплачено');
+    expect(document.body.textContent).toContain('ОАК');
+    expect(document.body.textContent).toContain('Создано');
+    const close = [...document.body.querySelectorAll('button')].find((node) => node.textContent === 'Закрыть');
     expect(close?.closest('.modal-sticky-header')).not.toBeNull();
   });
 
